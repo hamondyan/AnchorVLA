@@ -68,6 +68,7 @@ class InternVLA_M1(baseframework):
         )
         self.layer_qformer = get_layerwise_qformer(config=self.config)
         self.action_model = get_action_model(config=self.config)
+        self.use_dino_cross_attn = getattr(self.config.framework.action_model, "use_dino_cross_attn", False)
         self.dino_encoder = get_dino_model(
             backone_name=getattr(self.config.framework.dino, "dino_backbone", "dinov2_vits14"),
             load_pretrained=not self.load_plan.skip_dino_base,
@@ -76,9 +77,33 @@ class InternVLA_M1(baseframework):
             in_features=self.dino_encoder.num_channels,
             out_features=self.qwen_vl_interface.model.config.hidden_size
         )
+        if self.use_dino_cross_attn:
+            self.dino_to_dit_proj = nn.Linear(
+                in_features=self.dino_encoder.num_channels,
+                out_features=self.action_model.net.token_size,
+            )
 
         self.future_action_window_size = config.framework.action_model.future_action_window_size
         self.past_action_window_size = config.framework.action_model.past_action_window_size
+
+    def _build_action_condition(self, qwenvl_hidden_states, dino_features, batch_size):
+        dino_tokens = dino_features.reshape(batch_size, -1, dino_features.shape[-1])
+        start_layer = self.config.framework.layer_qformer.qformer_start_layer
+        end_layer = self.config.framework.layer_qformer.qformer_end_layer
+        condition_features = qwenvl_hidden_states[start_layer:end_layer]
+
+        if self.use_dino_cross_attn:
+            action_condition = self.layer_qformer(list(condition_features))
+            dino_context = self.dino_to_dit_proj(dino_tokens)
+            return action_condition, dino_context
+
+        dino_encoded_features = self.dino_pro(dino_tokens)
+        cat_conditions = []
+        for layer_features in condition_features:
+            layer_features = torch.cat([layer_features, dino_encoded_features], dim=1)
+            cat_conditions.append(layer_features)
+        action_condition = self.layer_qformer(cat_conditions)
+        return action_condition, None
 
     def forward(
         self,
@@ -127,23 +152,11 @@ class InternVLA_M1(baseframework):
         image_tensors = self.dino_encoder.prepare_dino_input(batch_images)  #
         B = len(batch_images)
         dino_features = self.dino_encoder(image_tensors)  # DINO output is [B*num_view, token, dim]
-        dino_encoded_features = dino_features.reshape(B, -1, dino_features.shape[-1])  # [B, num_view * token, dim]
-        dino_encoded_features = self.dino_pro(dino_encoded_features)  # [B, num_view * token, hidden_size]
-
-        # Step 3: aggregation condition for Action expert
-        start_layer = self.config.framework.layer_qformer.qformer_start_layer
-        end_layer = self.config.framework.layer_qformer.qformer_end_layer
-        condition_features = qwenvl_outputs.hidden_states[start_layer:end_layer]
-
-        cat_conditions = []
-        for layer_index in range(len(condition_features)):
-            layer_features = condition_features[layer_index]  # [B, n_qformer_token, D]
-            layer_features = torch.cat(
-                [layer_features, dino_encoded_features], dim=1
-            )  # [B, n_qformer_token + num_view * token, D]
-            cat_conditions.append(layer_features)
-
-        action_condition = self.layer_qformer(cat_conditions)  # [B, 64, D_action]
+        action_condition, dino_context = self._build_action_condition(
+            qwenvl_outputs.hidden_states,
+            dino_features,
+            batch_size=B,
+        )
 
         # Step 4: Action Expert Forward and Loss
         with torch.autocast("cuda", dtype=torch.float32):
@@ -160,9 +173,15 @@ class InternVLA_M1(baseframework):
             action_condition = action_condition.repeat(
                 repeated_diffusion_steps, 1, 1
             )  # [repeated_diffusion_steps*B, T, D_action]
+            if dino_context is not None:
+                dino_context = dino_context.repeat(repeated_diffusion_steps, 1, 1)
 
             # DiT noise add and predict
-            noise_pred, noise, timestep = self.action_model(actions_repeated, action_condition)
+            noise_pred, noise, timestep = self.action_model(
+                actions_repeated,
+                action_condition,
+                dino_context=dino_context,
+            )
 
             # perdition loss
             action_loss = self.action_model.loss(noise_pred, noise)
@@ -223,24 +242,13 @@ class InternVLA_M1(baseframework):
             image_tensors = self.dino_encoder.prepare_dino_input(batch_images)
             dino_features = self.dino_encoder(image_tensors)
 
-            B = len(batch_images)
-            dino_encoded_features = dino_features.reshape(B, -1, dino_features.shape[-1])  # [B, num_view * token, dim]
-            dino_encoded_features = self.dino_pro(dino_encoded_features)  # [B, 256, D]
-
         with torch.autocast("cuda", dtype=torch.bfloat16):
 
-            start_layer = self.config.framework.layer_qformer.qformer_start_layer
-            end_layer = self.config.framework.layer_qformer.qformer_end_layer
-            condition_features = qwenvl_outputs.hidden_states[start_layer:end_layer]
-            cat_conditions = []
-            for layer_index in range(len(condition_features)):
-                layer_features = condition_features[layer_index]  # [B, n_qformer_token, D]
-                layer_features = torch.cat(
-                    [layer_features, dino_encoded_features], dim=1
-                )  # [B, n_qformer_token + num_view * token, D]
-                cat_conditions.append(layer_features)
-
-            action_condition_feature = self.layer_qformer(cat_conditions)  # [B, 64, D_action]
+            action_condition_feature, dino_context = self._build_action_condition(
+                qwenvl_outputs.hidden_states,
+                dino_features,
+                batch_size=B,
+            )
 
             using_cfg = cfg_scale > 1.0
 
@@ -259,19 +267,14 @@ class InternVLA_M1(baseframework):
 
             # Setup classifier-free guidance:
             if using_cfg:
-                noise = torch.cat([noise, noise], 0)  # [2,16,7]
-                uncondition = self.action_model.net.z_embedder.uncondition  # [64, 768]
-                uncondition_shape = uncondition.shape
-                uncondition = uncondition.unsqueeze(0)  # [1, 64, D]
-                uncondition = uncondition.expand(
-                    B, uncondition_shape[0], uncondition_shape[1]
-                )  # [B, n_qformer_token, D]
-                z = torch.cat([action_condition_feature, uncondition], 0)  # [2, 64, 768]
-                cfg_scale = cfg_scale
-                model_kwargs = dict(z=z, cfg_scale=cfg_scale)
+                model_kwargs = dict(
+                    z=action_condition_feature,
+                    dino_context=dino_context,
+                    cfg_scale=cfg_scale,
+                )
                 sample_fn = self.action_model.net.forward_with_cfg
             else:
-                model_kwargs = dict(z=action_condition_feature)
+                model_kwargs = dict(z=action_condition_feature, dino_context=dino_context)
                 sample_fn = self.action_model.net.forward
 
             # DDIM Sampling
@@ -289,8 +292,6 @@ class InternVLA_M1(baseframework):
                     eta=0.0,
                 )
 
-            if using_cfg:
-                samples, _ = samples.chunk(2, dim=0)  # Remove null class samples
             normalized_actions = samples.cpu().numpy()
             
             raw_actions = None
