@@ -201,6 +201,7 @@ class ActionModelWrapperTest(unittest.TestCase):
             dino_cross_attn_end_layer=None,
             cfg_null_dino="learnable_token",
             class_dropout_prob=0.0,
+            n_conditon_token=5,
             token_size_override=32,
             depth_override=2,
             num_heads_override=4,
