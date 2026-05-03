@@ -80,9 +80,9 @@ class LayerwiseQFormer(nn.Module):
             3. Apply cross-attention layer-by-layer: each query attends only to the corresponding encoder layer features.
         Notes:
             - Asserts len(hidden_states_list) == num_layers.
-            - Does not modify gradient flow of hidden_states_list.
+            - If config.framework.layer_qformer.grad_scale != 1, scales gradients passed back to hidden_states_list.
         """
-        # hidden_states_list = self.scale_hook(hidden_states_list)
+        hidden_states_list = self.scale_hook(hidden_states_list)
 
         assert (
             len(hidden_states_list) == self.num_layers
@@ -115,20 +115,20 @@ class LayerwiseQFormer(nn.Module):
         Returns:
             List[Tensor]: Original list (no data copy); hooks may be attached in-place.
         Design:
-            - Currently returns immediately (guard condition hard-coded False) as a placeholder.
+            - Reads config.framework.layer_qformer.grad_scale.
             - Uses attribute _scaled_hook to avoid duplicate hook registration in distributed settings.
-            - Can be enabled later for gradient dampening or perturbation experiments.
+            - Scales only gradients propagated back to hidden_states_list, not this module's parameter gradients.
         Performance:
             - Excessive hook registrations can hurt speed; kept lazy by default.
         """
         # --- 1. Register gradient scaling hooks on input hidden_states_list ---
         if (
             self.config
-            and hasattr(self.config.vla, "layer_qformer")
-            and hasattr(self.config.vla.layer_qformer, "grad_scale")
-            and self.config.vla.layer_qformer.grad_scale != 1
+            and hasattr(self.config.framework, "layer_qformer")
+            and hasattr(self.config.framework.layer_qformer, "grad_scale")
+            and self.config.framework.layer_qformer.grad_scale != 1
         ):
-            scale_factor = self.config.vla.layer_qformer.grad_scale
+            scale_factor = self.config.framework.layer_qformer.grad_scale
         else:
             return hidden_states_list  # If grad_scale is not configured, return the original list
 

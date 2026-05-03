@@ -1,56 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
 
-export NCCL_SOCKET_IFNAME=eth0
-# InfiniBand devices not available, using Ethernet only
-# export NCCL_IB_HCA=mlx5_2,mlx5_3
-# Original settings (system does not have bond0 or mlx5):
-# export NCCL_SOCKET_IFNAME=bond0
-# export NCCL_IB_HCA=mlx5_2,mlx5_3
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${repo_root}"
 
-# used for check save when communication
-export NCCL_BLOCKING_WAIT=1
-export NCCL_ASYNC_ERROR_HANDLING=1
-export NCCL_TIMEOUT=1000  # timeout set to 1 hour (unit: seconds)
+export NCCL_SOCKET_IFNAME="${NCCL_SOCKET_IFNAME:-eth0}"
+export NCCL_BLOCKING_WAIT="${NCCL_BLOCKING_WAIT:-1}"
+export NCCL_ASYNC_ERROR_HANDLING="${NCCL_ASYNC_ERROR_HANDLING:-1}"
+export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1000}"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-1,2,3,4}"
+export WANDB_MODE="${WANDB_MODE:-disabled}"
 
+config_yaml="${CONFIG_YAML:-InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml}"
+base_vlm="${BASE_VLM:-${repo_root}/playground/Pretrained_models/InternVLA-M1}"
+data_root_dir="${DATA_ROOT_DIR:-playground/Datasets/LEROBOT_LIBERO_DATA}"
+run_root_dir="${RUN_ROOT_DIR:-./playground/Checkpoints}"
 
-Framework_name=InternVLA-M1
-base_vlm=/remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Pretrained_models/InternVLA-M1 # must be a local path, due to simpler will run in other where
-data_mix=libero_goal
-per_device_batch_size=16
-gradient_accumulation_steps=2
-learning_rate=2.5e-05
-export CUDA_VISIBLE_DEVICES=1,2,3,4
-num_processes=$(awk -F',' '{print NF}' <<< "${CUDA_VISIBLE_DEVICES}")
+num_processes="$(awk -F',' '{print NF}' <<< "${CUDA_VISIBLE_DEVICES}")"
+config_name="$(basename "${config_yaml}" .yaml)"
+timestamp="$(date +%Y%m%d_%H%M%S)"
+run_id="${RUN_ID:-${timestamp}_${config_name}}"
 
-run_root_dir=./playground/Checkpoints
-timestamp=$(date +%Y%m%d_%H%M%S)
-global_batch_size=$((num_processes * per_device_batch_size * gradient_accumulation_steps))
-data_mix_tag=${data_mix//,/_}
-data_mix_tag=${data_mix_tag//\//_}
-run_id=${timestamp}_gbs${global_batch_size}_lr${learning_rate}_mix${data_mix_tag}
+if [[ ! -f "${config_yaml}" ]]; then
+  echo "Missing config YAML: ${config_yaml}" >&2
+  exit 1
+fi
 
-export WANDB_MODE=disabled
+if [[ ! -d "${base_vlm}" ]]; then
+  echo "Missing base VLM directory: ${base_vlm}" >&2
+  exit 1
+fi
 
+if [[ ! -d "${data_root_dir}" ]]; then
+  echo "Missing LIBERO data root: ${data_root_dir}" >&2
+  exit 1
+fi
 
+cmd=(
+  accelerate launch
+  --config_file InternVLA/config/deepseeds/deepspeed_zero2.yaml
+  --num_processes "${num_processes}"
+  InternVLA/training/train_internvla.py
+  --config_yaml "${config_yaml}"
+  --framework.qwenvl.base_vlm "${base_vlm}"
+  --datasets.vla_data.data_root_dir "${data_root_dir}"
+  --run_root_dir "${run_root_dir}"
+  --run_id "${run_id}"
+)
 
-output_dir=${run_root_dir}/${run_id}
-mkdir -p ${output_dir}
-# mv this script to the output dir
-cp $0 ${output_dir}/
+append_override() {
+  local env_name="$1"
+  local cfg_key="$2"
+  local value="${!env_name:-}"
+  if [[ -n "${value}" ]]; then
+    cmd+=("${cfg_key}" "${value}")
+  fi
+}
 
-accelerate launch \
-  --config_file InternVLA/config/deepseeds/deepspeed_zero2.yaml \
-  --num_processes ${num_processes} \
-  InternVLA/training/train_internvla.py \
-  --config_yaml ./InternVLA/config/training/internvla_cotrain_libero.yaml \
-  --framework.framework_py ${Framework_name} \
-  --framework.qwenvl.base_vlm ${base_vlm} \
-  --datasets.vla_data.data_mix ${data_mix} \
-  --datasets.vla_data.per_device_batch_size ${per_device_batch_size} \
-  --framework.action_model.future_action_window_size 7 \
-  --trainer.max_train_steps 100_000 \
-  --trainer.save_interval 10_000 \
-  --trainer.learning_rate.base ${learning_rate} \
-  --trainer.gradient_accumulation_steps ${gradient_accumulation_steps} \
-  --run_root_dir ${run_root_dir} \
-  --run_id ${run_id} \
-  # --is_debug True
+append_override FRAMEWORK_NAME --framework.framework_py
+append_override DATA_MIX --datasets.vla_data.data_mix
+append_override PER_DEVICE_BATCH_SIZE --datasets.vla_data.per_device_batch_size
+append_override GRADIENT_ACCUMULATION_STEPS --trainer.gradient_accumulation_steps
+append_override LEARNING_RATE --trainer.learning_rate.base
+append_override MAX_TRAIN_STEPS --trainer.max_train_steps
+append_override SAVE_INTERVAL --trainer.save_interval
+
+printf 'Running command:\n'
+printf ' %q' "${cmd[@]}"
+printf '\n'
+
+if [[ "${DRY_RUN:-0}" == "1" ]]; then
+  exit 0
+fi
+
+output_dir="${run_root_dir}/${run_id}"
+mkdir -p "${output_dir}"
+cp "$0" "${output_dir}/"
+
+"${cmd[@]}"

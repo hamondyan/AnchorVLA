@@ -105,12 +105,12 @@ trainer:
   learning_rate:
     base: 2.5e-05
 #    qwen_vl_interface: 1.0e-05 官方的 LIBEROckpt 只有 base 学习率, rt1-bridge 才是三个学习率.
-#    action_model: 1.0e-04
+    action_model: 1.0e-04
   lr_scheduler_type: cosine_with_min_lr
   scheduler_specific_kwargs:
     min_lr: 1.0e-06
   freeze_modules: ''
-  loss_scale:
+  loss_scale: # VLA/VLM 联合训练时的任务 loss 权重, 总梯度 = grad(action_loss) + grad(0.1 * vlm_loss_raw)
     vla: 1.0
     vlm: 0.1
   max_grad_norm: 1.0
