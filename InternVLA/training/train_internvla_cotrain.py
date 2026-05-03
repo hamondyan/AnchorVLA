@@ -28,6 +28,7 @@ from InternVLA.dataloader import build_dataloader
 from InternVLA.training.trainer_utils.metrics import normalize_dotlist_args
 from InternVLA.model.framework import build_framework
 from InternVLA.training.trainer_utils.metrics import TrainerUtils
+from InternVLA.training.trainer_utils.model_loading import build_training_load_plan, load_checkpoint_and_freeze_model
 
 deepspeed_plugin = DeepSpeedPlugin()
 accelerator = Accelerator(deepspeed_plugin=deepspeed_plugin)
@@ -63,6 +64,11 @@ def setup_directories(cfg) -> Path:
             json.dump(yaml_cfg, f_json, indent=2)
 
     return output_dir
+
+
+def build_model(cfg) -> torch.nn.Module:
+    logger.info(f"Loading Base VLM `{cfg.framework.qwenvl.base_vlm}` from ID/Path")
+    return build_framework(cfg, load_plan=build_training_load_plan(cfg))
 
 
 def prepare_data(cfg, accelerator, output_dir) -> Tuple[DataLoader, DataLoader]:
@@ -125,25 +131,6 @@ class VLAMTrainer(TrainerUtils):
         rank = dist.get_rank() if dist.is_initialized() else 0
         seed = self.config.seed + rank if hasattr(self.config, "seed") else rank + 3047
         set_seed(seed)
-
-        # load pretrained weights
-        if hasattr(self.config.trainer, "pretrained_checkpoint") and self.config.trainer.pretrained_checkpoint:
-            pretrained_checkpoint = self.config.trainer.pretrained_checkpoint
-            reload_modules = (
-                self.config.trainer.reload_modules if hasattr(self.config.trainer, "reload_modules") else None
-            )
-            self.model = self.load_pretrained_backbones(self.model, pretrained_checkpoint, reload_modules=reload_modules)
-
-        # freeze parameters
-        freeze_modules = (
-            self.config.trainer.freeze_modules
-            if (self.config and hasattr(self.config.trainer, "freeze_modules"))
-            else None
-        )
-        self.model = self.freeze_backbones(self.model, freeze_modules=freeze_modules)
-
-        #  print trainable parameters of the model
-        self.print_trainable_parameters(self.model)
 
         # initialize distributed training components
         self.model, self.optimizer, self.vla_train_dataloader, self.vlm_train_dataloader = (
@@ -425,9 +412,12 @@ def main(cfg) -> None:
     output_dir = setup_directories(cfg=cfg)
 
     # build model
-    vla = build_framework(cfg)
+    vla = build_model(cfg)
     # prepare data
     vla_train_dataloader, vlm_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
+
+    vla = load_checkpoint_and_freeze_model(cfg, vla)
+
     # set optimizer and scheduler
     optimizer, lr_scheduler = setup_optimizer_and_scheduler(model=vla, cfg=cfg)
 

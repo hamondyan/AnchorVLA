@@ -3,6 +3,7 @@ import os
 # from IPython import embed; embed()
 from examples.SimplerEnv.custom_argparse import get_args
 from examples.SimplerEnv.model2simpler_interface import M1Inference
+from examples.SimplerEnv.result_utils import save_simpler_env_task_result
 
 from simpler_env.evaluation.maniskill2_evaluator import maniskill2_evaluator
 
@@ -45,3 +46,10 @@ if __name__ == "__main__":
     success_arr = maniskill2_evaluator(model, args)
     print(args)
     print(" " * 10, "Average success", np.mean(success_arr))
+    task_results_path = save_simpler_env_task_result(
+        args.logging_dir,
+        args.ckpt_path,
+        args,
+        success_arr,
+    )
+    print(f"Saved task results to: {task_results_path}")

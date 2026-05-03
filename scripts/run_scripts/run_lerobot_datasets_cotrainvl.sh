@@ -10,7 +10,7 @@ export NCCL_TIMEOUT=1000  # timeout set to 1 hour (unit: seconds)
 
 
 Framework_name=InternVLA-M1
-base_vlm=InternRobotics/InternVLA-M1 # must be a local path or hf path, due to simpler will run in other where
+base_vlm=/remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Pretrained_models/InternVLA-M1 # must be a local path or hf path, due to simpler will run in other where
 freeze_module_list="qwen_vl_interface,dino_encoder" # just for fast debug, sota is under fully FT, i.g., freeze_module_list=""
 freeze_module_list="qwen_vl_interface.model.model.visual,dino_encoder" # just for fast debug, sota is under fully FT, i.g., freeze_module_list=""
 
@@ -49,6 +49,7 @@ accelerate launch \
   --trainer.save_interval 20000 \
   --trainer.eval_interval 100 \
   --trainer.learning_rate.base 4e-5 \
+  --trainer.gradient_accumulation_steps 2 \
   --run_root_dir ${run_root_dir} \
   --run_id ${run_id} \
   --wandb_project internvla \

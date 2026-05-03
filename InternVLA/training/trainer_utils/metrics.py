@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from accelerate.logging import get_logger
+from InternVLA.model.framework.load_plan import load_checkpoint_state_dict
 
 logger = get_logger(__name__)
 
@@ -147,8 +148,6 @@ class TrainerUtils:
           - model:
         """
         frozen = []
-        print("#"*30)
-        print(freeze_modules)
         if freeze_modules and type(freeze_modules) == str:
             # split and remove whitespace
             patterns = [p.strip() for p in freeze_modules.split(",") if p.strip()] if freeze_modules else []
@@ -169,8 +168,9 @@ class TrainerUtils:
                     print(f"⚠️ module path does not exist, cannot freeze: {path}")
                     continue
 
-        dist.barrier()  # synchronize when distributed training
-        if dist.get_rank == 0:
+        if dist.is_initialized():
+            dist.barrier()  # synchronize when distributed training
+        if not dist.is_initialized() or dist.get_rank() == 0:
             print(f"🔒 Frozen modules with re pattern: {frozen}")
         return model
 
@@ -180,7 +180,7 @@ class TrainerUtils:
         print the total number of parameters and trainable parameters of the model
         :param model: PyTorch model instance
         """
-        if dist.get_rank() != 0:
+        if dist.is_initialized() and dist.get_rank() != 0:
             return
         print("📊 model parameter statistics:")
         num_params = sum(p.numel() for p in model.parameters())
@@ -201,11 +201,11 @@ class TrainerUtils:
             replace, loaded_modules: list of module paths that successfully loaded parameters; if global load, then ["<full_model>"]
         """
         if not checkpoint_path:
-            return []
-        if dist.get_rank() == 0:
+            return model
+        if not dist.is_initialized() or dist.get_rank() == 0:
             print(f"📦 loading checkpoint: {checkpoint_path}")
         try:
-            checkpoint = torch.load(checkpoint_path, map_location="cpu")
+            checkpoint = load_checkpoint_state_dict(checkpoint_path)
         except Exception as e:
             raise RuntimeError(f"❌ loading checkpoint failed: {e}")
 
@@ -214,26 +214,25 @@ class TrainerUtils:
         if reload_modules:  # partial load
             module_paths = [p.strip() for p in reload_modules.split(",") if p.strip()]
             for path in module_paths:
-                reload_modules = path.split(".")
+                module_attrs = path.split(".")
                 module = model
                 try:
-                    for module_name in reload_modules:  # find the module to modify level by level
+                    for module_name in module_attrs:  # find the module to modify level by level
                         module = getattr(module, module_name)
                     prefix = path + "."
                     sub_state_dict = {k[len(prefix) :]: v for k, v in checkpoint.items() if k.startswith(prefix)}
-                    if sub_state_dict:
-                        module.load_state_dict(sub_state_dict, strict=True)
-                        if dist.get_rank() == 0:
-                            print(f"✅ parameters loaded to module '{path}'")
-                        loaded_modules.append(path)
-                    else:
-                        print(f"⚠️ parameters not found in checkpoint '{path}'")
-                except AttributeError:
-                    print(f"❌ cannot find module path: {path}")
+                    if not sub_state_dict:
+                        raise RuntimeError(f"parameters not found in checkpoint for module '{path}'")
+                    module.load_state_dict(sub_state_dict, strict=True)
+                    if not dist.is_initialized() or dist.get_rank() == 0:
+                        print(f"✅ parameters loaded to module '{path}'")
+                    loaded_modules.append(path)
+                except AttributeError as e:
+                    raise RuntimeError(f"❌ cannot find module path: {path}") from e
         else:  # full load
             try:
                 model.load_state_dict(checkpoint, strict=True)
-                if dist.get_rank() == 0:
+                if not dist.is_initialized() or dist.get_rank() == 0:
                     print("✅ loaded <full_model> model parameters")
                 loaded_modules = ["<full_model>"]
             except Exception as e:

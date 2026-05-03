@@ -17,6 +17,7 @@ from libero.libero import benchmark, get_libero_path
 from libero.libero.envs import OffScreenRenderEnv
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from examples.LIBERO.model2libero_interface import M1Inference
+from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary
 
 
 LIBERO_DUMMY_ACTION = [0.0] * 6 + [-1.0]
@@ -94,6 +95,7 @@ def eval_libero(args: Args) -> None:
 
     # Start evaluation
     total_episodes, total_successes = 0, 0
+    task_results = []
     for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
         # Get task
         task = task_suite.get_task(task_id)
@@ -240,11 +242,36 @@ def eval_libero(args: Args) -> None:
         logging.info(
             f"Current total success rate: {float(total_successes) / float(total_episodes)}"
         )
+        task_results.append(
+            {
+                "task_id": task_id,
+                "task_description": task_description,
+                "episodes": task_episodes,
+                "successes": task_successes,
+            }
+        )
+        summary = build_eval_summary(
+            task_suite_name=args.task_suite_name,
+            num_trials_per_task=args.num_trials_per_task,
+            total_episodes=total_episodes,
+            total_successes=total_successes,
+            tasks=task_results,
+        )
+        save_eval_summary(args.video_out_path, summary)
 
     logging.info(
         f"Total success rate: {float(total_successes) / float(total_episodes)}"
     )
     logging.info(f"Total episodes: {total_episodes}")
+    summary = build_eval_summary(
+        task_suite_name=args.task_suite_name,
+        num_trials_per_task=args.num_trials_per_task,
+        total_episodes=total_episodes,
+        total_successes=total_successes,
+        tasks=task_results,
+    )
+    summary_path = save_eval_summary(args.video_out_path, summary)
+    logging.info(f"Saved evaluation results to: {summary_path}")
 
 
 def _get_libero_env(task, resolution, seed):

@@ -10,11 +10,11 @@ is_debug: false
 framework:
   framework_py: InternVLA-M1
   qwenvl:
-    base_vlm: ./playground/Pretrained_models/Qwen2.5-VL-3B-Instruct
+    base_vlm: ./playground/Pretrained_models/InternVLA-M1
     attn_implementation: flash_attention_2
     vl_hidden_dim: 2048
   dino:
-    dino_backbone: dinov2_vits14
+    dino_backbone: dinov2_vitl14 # changed from vits14 to vitl14 according to official ckpt config  # dinov2_vits14
   layer_qformer: 
     qformer_end_layer: 37
     qformer_start_layer: 36
@@ -27,36 +27,37 @@ framework:
     action_hidden_dim: 768
     action_dim: 7
     use_ema: false
-    future_action_window_size: 15
+    future_action_window_size: 15 # official ckpt config: 7
     past_action_window_size: 0
     repeated_diffusion_steps: 8
   
-  fm_head_config:
-    input_embedding_dim: 1536  # Action embedding after dimension 48 * 32，and DiT's attention_head_dim * attention_heads corresponds to ActionEncoder
-    hidden_size: 1024   # and DiT's last projection corresponds to ActionDecoder
-    add_pos_embed: True
-    max_seq_len: 1024
-    action_dim: 7
-    future_action_window_size: 15
-    action_horizon: 16
-    past_action_window_size: 0
-    noise_beta_alpha: 1.5
-    noise_beta_beta: 1.0
-    noise_s: 0.999
-    num_timestep_buckets: 1000
-    num_inference_timesteps: 4
-    num_target_vision_tokens: 32
-    diffusion_model_cfg:    # DiT Transformers parameters
-      attention_head_dim: 48
-      cross_attention_dim: 2048 # VLM dim
-      dropout: 0.2
-      final_dropout: true
-      interleave_self_attention: true
-      norm_type: "ada_norm"
-      num_attention_heads: 32
-      num_layers: 16
-      output_dim: 1024
-      positional_embeddings: null
+  # 原仓库遗留, 用处不明.
+  # fm_head_config:
+  #   input_embedding_dim: 1536  # Action embedding after dimension 48 * 32，and DiT's attention_head_dim * attention_heads corresponds to ActionEncoder
+  #   hidden_size: 1024   # and DiT's last projection corresponds to ActionDecoder
+  #   add_pos_embed: True
+  #   max_seq_len: 1024
+  #   action_dim: 7
+  #   future_action_window_size: 15
+  #   action_horizon: 16
+  #   past_action_window_size: 0
+  #   noise_beta_alpha: 1.5
+  #   noise_beta_beta: 1.0
+  #   noise_s: 0.999
+  #   num_timestep_buckets: 1000
+  #   num_inference_timesteps: 4
+  #   num_target_vision_tokens: 32
+  #   diffusion_model_cfg:    # DiT Transformers parameters
+  #     attention_head_dim: 48
+  #     cross_attention_dim: 2048 # VLM dim
+  #     dropout: 0.2
+  #     final_dropout: true
+  #     interleave_self_attention: true
+  #     norm_type: "ada_norm"
+  #     num_attention_heads: 32
+  #     num_layers: 16
+  #     output_dim: 1024
+  #     positional_embeddings: null
   
   reduce_in_full_precision: true
 
@@ -96,8 +97,8 @@ trainer:
   eval_interval: 100
   learning_rate:
     base: 2.5e-05
-    qwen_vl_interface: 1.0e-05
-    action_model: 1.0e-04
+#    qwen_vl_interface: 1.0e-05 官方的 LIBEROckpt 只有 base 学习率, rt1-bridge 才是三个学习率.
+#    action_model: 1.0e-04
   lr_scheduler_type: cosine_with_min_lr
   scheduler_specific_kwargs:
     min_lr: 1.0e-06

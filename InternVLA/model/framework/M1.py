@@ -30,6 +30,7 @@ from InternVLA.model.modules.vlm.QWen2_5 import get_qwen2_5_interface
 from InternVLA.model.modules.projector.QFormer import get_layerwise_qformer
 from InternVLA.model.modules.action_model.DiTActionHeader import get_action_model
 from InternVLA.model.modules.dino_model.dino import get_dino_model
+from InternVLA.model.framework.load_plan import CheckpointLoadPlan
 from InternVLA.training.trainer_utils.metrics import resize_images
 
 
@@ -60,10 +61,17 @@ class InternVLA_M1(baseframework):
         """
         super().__init__()
         self.config = config
-        self.qwen_vl_interface = get_qwen2_5_interface(config=self.config)
+        self.load_plan = kwargs.get("load_plan") or CheckpointLoadPlan()
+        self.qwen_vl_interface = get_qwen2_5_interface(
+            config=self.config,
+            load_pretrained=not self.load_plan.skip_qwen_base,
+        )
         self.layer_qformer = get_layerwise_qformer(config=self.config)
         self.action_model = get_action_model(config=self.config)
-        self.dino_encoder = get_dino_model(backone_name=getattr(self.config.framework.dino, "dino_backbone", "dinov2_vits14"))
+        self.dino_encoder = get_dino_model(
+            backone_name=getattr(self.config.framework.dino, "dino_backbone", "dinov2_vits14"),
+            load_pretrained=not self.load_plan.skip_dino_base,
+        )
         self.dino_pro = nn.Linear(
             in_features=self.dino_encoder.num_channels,
             out_features=self.qwen_vl_interface.model.config.hidden_size
@@ -340,7 +348,7 @@ class InternVLA_M1(baseframework):
         return outputs
 
 
-def build_model_framework(config: dict = {}) -> InternVLA_M1:
+def build_model_framework(config: dict = {}, **kwargs) -> InternVLA_M1:
     """
     Factory helper to build InternVLA_M1 with provided config.
 
@@ -350,7 +358,7 @@ def build_model_framework(config: dict = {}) -> InternVLA_M1:
     Returns:
         InternVLA_M1: Initialized model instance.
     """
-    model = InternVLA_M1(config=config)
+    model = InternVLA_M1(config=config, **kwargs)
     return model
 
 

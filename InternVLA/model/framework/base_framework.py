@@ -24,6 +24,7 @@ import numpy as np
 from InternVLA.model.tools import auto_get_trainable_modules
 
 from InternVLA.model.framework.share_tools import read_mode_config
+from InternVLA.model.framework.load_plan import build_checkpoint_load_plan, load_checkpoint_state_dict
 from InternVLA.training.trainer_utils import initialize_overwatch
 from InternVLA.model.framework.share_tools import dict_to_namespace
 
@@ -80,11 +81,15 @@ class baseframework(nn.Module):
         config = dict_to_namespace(model_config)
         model_config = config
         model_config.trainer.pretrained_checkpoint = None
+        kwargs.setdefault(
+            "load_plan",
+            build_checkpoint_load_plan(pretrained_checkpoint=pretrained_checkpoint, full_checkpoint=True),
+        )
         FrameworkModel = cls(config=model_config, **kwargs)
         # set for action un-norm
         FrameworkModel.norm_stats = norm_stats
         # Load from Checkpoint (Custom --> should load both *projector* and *llm* weights)
-        model_state_dict = torch.load(pretrained_checkpoint, map_location="cpu")
+        model_state_dict = load_checkpoint_state_dict(pretrained_checkpoint)
         # logger.info(f"Loading model weights from `{pretrained_checkpoint}`")
         model_keys = set(FrameworkModel.state_dict().keys())
         checkpoint_keys = set(model_state_dict.keys())

@@ -14,12 +14,8 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 import torch
 
-import torch
-import torch.nn.functional as F
 from torch import nn
-from torchvision.models._utils import IntermediateLayerGetter
-from typing import Dict, List
-from torchvision import transforms
+from typing import List
 
 
 def apply_transform(view, transform):
@@ -27,6 +23,39 @@ def apply_transform(view, transform):
 
 
 # from internVLAA.model.modules.dino_model.dino_transforms import make_classification_train_transform
+
+
+def _get_local_dinov2_hub_path() -> str:
+    TORCH_HOME = os.environ.get("TORCH_HOME", "~/.cache/torch/")
+    return os.path.expanduser(f"{TORCH_HOME}/hub/facebookresearch_dinov2_main")
+
+
+def _get_local_dinov2_weights_path(backone_name: str) -> str:
+    TORCH_HOME = os.environ.get("TORCH_HOME", "~/.cache/torch/")
+    return os.path.expanduser(f"{TORCH_HOME}/hub/checkpoints/{backone_name}_pretrain.pth")
+
+
+def _load_local_dinov2_backbone(backone_name: str, load_pretrained: bool):
+    code_path = _get_local_dinov2_hub_path()
+    if not os.path.isdir(code_path):
+        raise FileNotFoundError(f"DINOv2 hub code not found at {code_path}; cannot build {backone_name}")
+
+    body = torch.hub.load(code_path, backone_name, source="local", pretrained=False)
+    if load_pretrained:
+        body.load_state_dict(torch.load(_get_local_dinov2_weights_path(backone_name), map_location="cpu"))
+    return body
+
+
+def _load_dinov2_backbone(backone_name: str, load_pretrained: bool):
+    try:
+        return torch.hub.load("facebookresearch/dinov2", backone_name, pretrained=load_pretrained)
+    except Exception as remote_error:
+        try:
+            return _load_local_dinov2_backbone(backone_name, load_pretrained=load_pretrained)
+        except FileNotFoundError:
+            raise RuntimeError(
+                f"Failed to load DINOv2 '{backone_name}' from torch hub, and local hub code is missing"
+            ) from remote_error
 
 
 class DINOv2BackBone(nn.Module):
@@ -43,24 +72,9 @@ class DINOv2BackBone(nn.Module):
         dino_transform: Preprocessing pipeline (resize + tensor + normalize).
     """
 
-    def __init__(self, backone_name="dinov2_vits14", output_channels=1024) -> None:
+    def __init__(self, backone_name="dinov2_vits14", output_channels=1024, load_pretrained: bool = True) -> None:
         super().__init__()
-        try:
-            self.body = torch.hub.load("facebookresearch/dinov2", backone_name)
-        except:
-            import traceback
-
-            traceback.print_exc()
-            print(f"Failed to load dinov2 from torch hub, loading from local")
-            TORCH_HOME = os.environ.get("TORCH_HOME", "~/.cache/torch/")
-            weights_path = os.path.expanduser(f"{TORCH_HOME}/hub/checkpoints/{backone_name}_pretrain.pth")
-
-            code_path = os.path.expanduser(f"{TORCH_HOME}/hub/facebookresearch_dinov2_main")
-
-            self.body = torch.hub.load(code_path, backone_name, source="local", pretrained=False)
-
-            state_dict = torch.load(weights_path)
-            self.body.load_state_dict(state_dict)
+        self.body = _load_dinov2_backbone(backone_name, load_pretrained=load_pretrained)
         if backone_name == "dinov2_vits14":
             self.num_channels = 384
         elif backone_name == "dinov2_vitb14":
@@ -71,6 +85,8 @@ class DINOv2BackBone(nn.Module):
             self.num_channels = 1408
         else:
             raise NotImplementedError(f"DINOv2 backbone {backone_name} not implemented")
+        from torchvision import transforms
+
         self.dino_transform = transforms.Compose(
             [
                 transforms.Resize((224, 224)),
@@ -126,7 +142,7 @@ class DINOv2BackBone(nn.Module):
         return image_tensors
 
 
-def get_dino_model(backone_name="dinov2_vits14") -> DINOv2BackBone:
+def get_dino_model(backone_name="dinov2_vits14", load_pretrained: bool = True) -> DINOv2BackBone:
     """
     Factory helper returning a configured DINOv2BackBone.
 
@@ -136,7 +152,7 @@ def get_dino_model(backone_name="dinov2_vits14") -> DINOv2BackBone:
     Returns:
         DINOv2BackBone: Initialized backbone instance.
     """
-    return DINOv2BackBone(backone_name)
+    return DINOv2BackBone(backone_name, load_pretrained=load_pretrained)
 
 
 if __name__ == "__main__":

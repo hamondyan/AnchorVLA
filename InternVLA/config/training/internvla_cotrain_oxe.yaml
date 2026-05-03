@@ -9,7 +9,7 @@ is_debug: false
 framework:
   framework_py: InternVLA-M1
   qwenvl:
-    base_vlm: ./playground/Pretrained_models/Qwen2.5-VL-3B-Instruct
+    base_vlm: ./playground/Pretrained_models/InternVLA-M1
     attn_implementation: flash_attention_2
     vl_hidden_dim: 2048
   dino:

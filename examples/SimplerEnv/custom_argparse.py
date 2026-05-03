@@ -13,6 +13,35 @@ def parse_range_tuple(t):
     return np.linspace(t[0], t[1], int(t[2]))
 
 
+def apply_raytracing_denoiser_policy(args):
+    additional_env_build_kwargs = args.additional_env_build_kwargs
+    shader_dir = None
+    if additional_env_build_kwargs is not None:
+        shader_dir = additional_env_build_kwargs.get("shader_dir")
+
+    env_defaults_to_raytracing = "Drawer" in args.env_name
+    uses_raytracing = args.enable_raytracing or shader_dir == "rt" or env_defaults_to_raytracing
+    if args.enable_raytracing_denoiser or not uses_raytracing:
+        return
+
+    if additional_env_build_kwargs is None:
+        additional_env_build_kwargs = {}
+    else:
+        additional_env_build_kwargs = dict(additional_env_build_kwargs)
+
+    render_config = additional_env_build_kwargs.get("render_config")
+    if render_config is None:
+        render_config = {}
+    elif not isinstance(render_config, dict):
+        raise TypeError("additional_env_build_kwargs['render_config'] must be a dict")
+    else:
+        render_config = dict(render_config)
+
+    render_config["rt_use_denoiser"] = False
+    additional_env_build_kwargs["render_config"] = render_config
+    args.additional_env_build_kwargs = additional_env_build_kwargs
+
+
 def get_args():
     # parse command-line arguments
     parser = argparse.ArgumentParser()
@@ -38,6 +67,11 @@ def get_args():
     )
     parser.add_argument("--scene-name", type=str, default="google_pick_coke_can_1_v4")
     parser.add_argument("--enable-raytracing", action="store_true")
+    parser.add_argument(
+        "--enable-raytracing-denoiser",
+        action="store_true",
+        help="Keep the OptiX denoiser enabled when ray tracing is used.",
+    )
     parser.add_argument("--robot", type=str, default="google_robot_static")
     parser.add_argument(
         "--obs-camera-name",
@@ -52,14 +86,18 @@ def get_args():
     parser.add_argument("--max-episode-steps", type=int, default=80)
     parser.add_argument("--rgb-overlay-path", type=str, default=None)
     parser.add_argument(
+        "--robot-init-x",
         "--robot-init-x-range",
+        dest="robot_init_x_range",
         type=float,
         nargs=3,
         default=[0.35, 0.35, 1],
         help="[xmin, xmax, num]",
     )
     parser.add_argument(
+        "--robot-init-y",
         "--robot-init-y-range",
+        dest="robot_init_y_range",
         type=float,
         nargs=3,
         default=[0.20, 0.20, 1],
@@ -140,5 +178,7 @@ def get_args():
             args.additional_env_save_tags = f"obs_camera_{args.obs_camera_name}"
         else:
             args.additional_env_save_tags = args.additional_env_save_tags + f"_obs_camera_{args.obs_camera_name}"
+
+    apply_raytracing_denoiser_policy(args)
 
     return args

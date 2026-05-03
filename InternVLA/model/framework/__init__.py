@@ -3,7 +3,7 @@ Framework factory utilities.
 Selects and instantiates a registered framework implementation based on config.
 """
 
-def build_framework(cfg):
+def build_framework(cfg, **kwargs):
     """
     Build a framework model from config.
 
@@ -19,7 +19,6 @@ def build_framework(cfg):
     """
     if cfg.framework.framework_py == "InternVLA-M1":
         from InternVLA.model.framework.M1 import build_model_framework
-        return build_model_framework(cfg)
+        return build_model_framework(cfg, **kwargs)
     
     raise NotImplementedError(f"Framework {cfg.framework.framework_py} is not implemented.")
-

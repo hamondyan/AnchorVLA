@@ -203,3 +203,10 @@ test_image.jpg.npy
 test_image.jpg
 scripts/*
 
+
+tests/
+docs/
+AGENTS.md
+.claude/
+playground/
+videos/

@@ -40,6 +40,10 @@ DATASET_NAMED_MIXTURES = {
         ("bridge_orig_1.0.0_lerobot", 1.0, "oxe_bridge"),
         ("fractal20220817_data_0.1.0_lerobot", 1.0, "oxe_rt1"),
     ],
+    "rt1": [  # added by chenglong
+    ("fractal20220817_data_0.1.0_lerobot", 1.0, "oxe_rt1"),
+    ],
+
 
     "demo_sim_pick_place": [
         ("sim_pick_place", 1.0, "demo_sim_franka_delta_joints"),

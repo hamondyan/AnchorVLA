@@ -1,13 +1,8 @@
 import torch
-import transformers
-from typing import Optional, List
-import copy
+import torch.nn as nn
+from typing import List, Optional
+from transformers import Qwen2_5_VLForConditionalGeneration, AutoConfig, AutoProcessor
 from transformers.modeling_outputs import CausalLMOutputWithPast
-from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
-from transformers.modeling_outputs import CausalLMOutputWithPast
-from typing import Dict, Optional, List
-from torch.nn.utils.rnn import pad_sequence
-from transformers import BatchFeature
 
 from qwen_vl_utils import process_vision_info
 
@@ -22,7 +17,20 @@ VIDEO_TOKEN_INDEX = 151656
 DEFAULT_IMAGE_TOKEN = "<image>"
 DEFAULT_VIDEO_TOKEN = "<video>"
 
-import torch.nn as nn
+
+def _resolve_config_only_dtype(config, model_config):
+    dtype = getattr(model_config, "torch_dtype", None)
+    if isinstance(dtype, torch.dtype):
+        return dtype
+
+    if isinstance(dtype, str) and dtype not in {"auto", "None"}:
+        return getattr(torch, dtype.replace("torch.", ""), None)
+
+    trainer_config = getattr(config, "trainer", None)
+    if trainer_config and getattr(trainer_config, "enable_mixed_precision_training", False):
+        return torch.bfloat16
+
+    return None
 
 
 class _QWen_VL_Interface(nn.Module):
@@ -41,7 +49,7 @@ class _QWen_VL_Interface(nn.Module):
         - Adaptation layer can be extended for future multi-modal routing if needed.
     """
 
-    def __init__(self, config: Optional[dict] = None, **kwargs):
+    def __init__(self, config: Optional[dict] = None, load_pretrained: bool = True, **kwargs):
         """
         Initialize the Qwen2.5-VL wrapper.
 
@@ -59,8 +67,9 @@ class _QWen_VL_Interface(nn.Module):
                 Ignored currently; placeholder for future extension (e.g., override device_map, dtype).
 
         Side Effects:
-            - Downloads / loads pretrained Qwen2.5-VL weights (unless cached).
+            - Loads pretrained Qwen2.5-VL weights when load_pretrained=True.
             - Instantiates AutoProcessor and enforces left padding (required for some FlashAttention paths).
+            - When load_pretrained=False, loads only config and processor; checkpoint loading must cover model weights.
 
         Attributes Set:
             self.model (Qwen2_5_VLForConditionalGeneration)
@@ -77,12 +86,23 @@ class _QWen_VL_Interface(nn.Module):
         qwenvl_config = config.framework.get("qwenvl", {})
         model_id = qwenvl_config.get("base_vlm", "Qwen/Qwen2.5-VL-3B-Instruct")
 
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            model_id,
-            attn_implementation="flash_attention_2",
-            torch_dtype="auto",
-            device_map="cuda",
-        )
+        if load_pretrained:
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                model_id,
+                attn_implementation="flash_attention_2",
+                torch_dtype="auto",
+                device_map="cuda",
+            )
+        else:
+            model_config = AutoConfig.from_pretrained(
+                model_id,
+                attn_implementation="flash_attention_2",
+            )
+            model_config._attn_implementation = "flash_attention_2"
+            model = Qwen2_5_VLForConditionalGeneration(model_config)
+            target_dtype = _resolve_config_only_dtype(config=config, model_config=model_config)
+            if target_dtype is not None:
+                model = model.to(dtype=target_dtype)
         processor = AutoProcessor.from_pretrained(model_id)
         processor.tokenizer.padding_side = "left"
 
@@ -306,7 +326,7 @@ def get_qwen2_5_interface(config=None, **kwargs):
         - Device placement handled by underlying from_pretrained (device_map='cuda').
 
     """
-    model = _QWen_VL_Interface(config=config)
+    model = _QWen_VL_Interface(config=config, **kwargs)
 
     return model
 
