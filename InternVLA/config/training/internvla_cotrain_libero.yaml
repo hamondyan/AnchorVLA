@@ -25,6 +25,13 @@ framework:
   action_model:
     action_model_type: DiT-B
     action_hidden_dim: 768
+    condition_injection: prefix
+    use_dino_cross_attn: false
+    dino_cross_attn_interval: 2
+    dino_cross_attn_target: action_tokens
+    dino_cross_attn_start_layer: 0
+    dino_cross_attn_end_layer: null
+    cfg_null_dino: learnable_token
     action_dim: 7
     use_ema: false
     future_action_window_size: 15 # official ckpt config: 7
