@@ -16,7 +16,6 @@ import torch
 import torch.distributed as dist
 import wandb
 import yaml
-from accelerate import Accelerator, DeepSpeedPlugin
 from accelerate.logging import get_logger
 from accelerate.utils import set_seed
 from omegaconf import OmegaConf
@@ -29,17 +28,11 @@ from InternVLA.model.framework import build_framework
 from InternVLA.training.trainer_utils.metrics import TrainerUtils
 from InternVLA.training.trainer_utils.metrics import build_param_lr_groups
 from InternVLA.training.trainer_utils.model_loading import build_training_load_plan, load_checkpoint_and_freeze_model
-
-deepspeed_plugin = DeepSpeedPlugin()
-accelerator = Accelerator(deepspeed_plugin=deepspeed_plugin)
-accelerator.print(accelerator.state)
+from InternVLA.training.accelerator_utils import build_accelerator
 
 # Sane Defaults
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
-
-# Initialize Overwatch =>> Wraps `logging.Logger`
-from accelerate.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -190,7 +183,7 @@ class VLATrainer(TrainerUtils):
     def _save_checkpoint(self):
         """save current training state"""
 
-        if accelerator.is_main_process:
+        if self.accelerator.is_main_process:
 
             checkpoint_path = os.path.join(self.checkpoint_dir, f"steps_{self.completed_steps}")
             # save model state
@@ -204,7 +197,7 @@ class VLATrainer(TrainerUtils):
             with open(os.path.join(self.config.output_dir, "summary.jsonl"), "a") as f:
                 f.write(json.dumps(summary_data) + "\n")
             self.accelerator.print(f"✅ Checkpoint saved at {checkpoint_path}")
-        accelerator.wait_for_everyone()
+        self.accelerator.wait_for_everyone()
 
     def _log_metrics(self, metrics):
         """record training metrics"""
@@ -247,6 +240,7 @@ class VLATrainer(TrainerUtils):
 
         # prepare data iterators
         self._create_data_iterators()
+        self.optimizer.zero_grad(set_to_none=True)
 
         # create progress bar
         progress_bar = tqdm(
@@ -261,10 +255,12 @@ class VLATrainer(TrainerUtils):
             # execute training step
             step_metrics = self._train_step(batch_vla)
 
-            # update progress
-            if self.accelerator.sync_gradients:
-                progress_bar.update(1)
-                self.completed_steps += 1
+            if not self.accelerator.sync_gradients:
+                continue
+
+            # update progress after a real optimizer step
+            progress_bar.update(1)
+            self.completed_steps += 1
 
             # evaluate model
             if self.completed_steps % self.config.trainer.eval_interval == 0:
@@ -331,13 +327,12 @@ class VLATrainer(TrainerUtils):
             logger.info(f"  Total optimization steps = {self.config.trainer.max_train_steps}")
             logger.info(f"  Per device batch size = {self.config.datasets.vla_data.per_device_batch_size}")
             logger.info(f"  Gradient accumulation steps = {self.config.trainer.gradient_accumulation_steps}")
+            logger.info(f"  Accelerator gradient accumulation steps = {self.accelerator.gradient_accumulation_steps}")
             logger.info(f"  Total batch size = {self.total_batch_size}")
 
     def _train_step(self, batch_vla, batch_vlm=None):
         """execute single training step"""
         with self.accelerator.accumulate(self.model):
-            self.optimizer.zero_grad()
-
             # VLA task forward propagation
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 output_dict = self.model.forward(batch_vla)
@@ -349,12 +344,14 @@ class VLATrainer(TrainerUtils):
             self.accelerator.backward(total_loss)
 
             # gradient clipping
-            if self.config.trainer.gradient_clipping is not None:
+            if self.accelerator.sync_gradients and self.config.trainer.gradient_clipping is not None:
                 self.accelerator.clip_grad_norm_(self.model.parameters(), self.config.trainer.gradient_clipping)
 
             # optimizer step
             self.optimizer.step()
-            self.lr_scheduler.step()
+            if self.accelerator.sync_gradients:
+                self.lr_scheduler.step()
+                self.optimizer.zero_grad(set_to_none=True)
 
         return {
             "action_dit_loss": action_loss.item(),
@@ -377,7 +374,7 @@ class VLATrainer(TrainerUtils):
         self.accelerator.wait_for_everyone()
 
 
-def main(cfg) -> None:
+def main(cfg, accelerator) -> None:
     logger.info("VLA Training :: Warming Up")
 
     # create output directory and save config
@@ -424,6 +421,7 @@ if __name__ == "__main__":
     dotlist = normalize_dotlist_args(clipargs)  # Normalize CLI args to dotlist format
     cli_cfg = OmegaConf.from_dotlist(dotlist)
     cfg = OmegaConf.merge(cfg, cli_cfg)
+    accelerator = build_accelerator(cfg)
 
     # if cfg.is_debug:
     if cfg.is_debug and dist.is_initialized() and dist.get_rank() == 0:
@@ -433,4 +431,4 @@ if __name__ == "__main__":
         print("🔍 Rank 0 waiting for debugger attach on port 10092...")
         debugpy.wait_for_client()
 
-    main(cfg)
+    main(cfg, accelerator)

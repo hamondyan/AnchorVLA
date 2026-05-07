@@ -8,7 +8,7 @@ export NCCL_SOCKET_IFNAME="${NCCL_SOCKET_IFNAME:-eth0}"
 export NCCL_BLOCKING_WAIT="${NCCL_BLOCKING_WAIT:-1}"
 export NCCL_ASYNC_ERROR_HANDLING="${NCCL_ASYNC_ERROR_HANDLING:-1}"
 export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1000}"
-export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-1,2,3,4}"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-3,4,7}"
 export WANDB_MODE="${WANDB_MODE:-disabled}"
 
 config_yaml="${CONFIG_YAML:-InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml}"

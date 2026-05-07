@@ -35,7 +35,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 
 ## 工作约定
 
-- 默认从仓库根目录运行命令，Python 包名是 `InternVLA`，安装方式参考 `README.md` 中的 `pip install -e .`(当前已安装对应虚拟环境, 可以使用`conda activate internvla-m1`激活使用)。
+- 默认从仓库根目录运行命令，Python 包名是 `InternVLA`，安装方式参考 `README.md` 中的 `pip install -e .`(当前已安装对应虚拟环境, 可以使用`conda activate -xformers`激活使用)。
 - checkpoint、预训练模型、本地数据和 demo 数据通常放在 `playground/`；实验输出通常放在 `results/`。
 - 训练配置以 YAML 为事实来源。改训练行为时先看 `InternVLA/config/training/`，再看对应 `scripts/run_scripts/`。Phase2 正式实验按“一实验一 YAML + 通用 sh 入口”管理：B/C 配置在 `InternVLA/config/training/phase2/`，`scripts/run_scripts/run_libero_train.sh` 默认不覆盖结构参数或训练超参。
 - `train_internvla_cotrain.py` 会同时构建 VLA dataloader 和 VLM dataloader；新增数据集时要同步检查 YAML、dataset registry、mixture 和 statistics 保存逻辑。
@@ -209,9 +209,10 @@ Usage notes:
 </skills_system>
 
 # Memory
-- 本机 conda 路径为 `/remote-home/share/chenglong/conda/bin/conda`; 需要使用项目环境时优先用 `/remote-home/share/chenglong/conda/bin/conda run -n internvla-m1 ...`。
+- 本机 conda 路径为 `/remote-home/share/chenglong/conda/bin/conda`; 需要使用项目环境时优先用 `/remote-home/share/chenglong/conda/bin/conda run -n internvla-m1-xformers ...`。
 - 长期但非每次必读的环境、模型、LIBERO、SimplerEnv、VGGT 操作记录已迁到 `docs/operations/README.md`；需要历史细节时先查该索引。
 - Phase2 DiT-DINO 条件注入设计见 `docs/update/phase2_diff_inject.md`；实现计划见 `docs/superpowers/plans/2026-05-03-phase2-dit-dino-cross-attn.md`。B=`condition_injection: prefix` + `use_dino_cross_attn: true`，C=`condition_injection: adaln` + `use_dino_cross_attn: true`，baseline 默认仍为 `prefix` + `use_dino_cross_attn: false`。
 - Phase2 LIBERO 正式训练按“一实验一 YAML + 通用 sh 入口”管理：B/C 配置在 `InternVLA/config/training/phase2/`，`scripts/run_scripts/run_libero_train.sh` 只负责资源/路径/run_id，默认不覆盖结构参数或训练超参；临时 smoke 才用环境变量显式 override。
 - 模型加载优化详情见 `docs/update/model_loading_optimization.md`；核心规则是用 `CheckpointLoadPlan` 只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 本仓库 `.gitignore` 忽略 `tests/`；提交新测试需 `git add -f`。
+- 当前 DeepSpeed/Accelerate 配置若不显式启用 `mixed_precision: bf16`，`bf16.enabled: auto` 会解析为 false，ZeRO-2 prepare 会把已有 bf16 参数转成 fp32，导致 `accelerator.get_state_dict()` 保存全 fp32 ckpt。

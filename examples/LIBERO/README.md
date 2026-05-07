@@ -64,7 +64,7 @@ ${VIDEO_OUT_PATH}/
 
 The evaluation uses two terminals:
 
-- `internvla_m1`: runs the policy server.
+- `internvla-m1-xformers`: runs the policy server.
 - `libero`: runs the simulator eval client.
 
 Run the common LIBERO environment setup once before starting any client command:
@@ -82,7 +82,7 @@ export PYTHONPATH=$(pwd):${PYTHONPATH}
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=4 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Spatial/checkpoints/steps_30000_pytorch_model.pt \
   --port 10095 \
@@ -112,7 +112,7 @@ CUDA_VISIBLE_DEVICES=4 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=1 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Object/checkpoints/steps_30000_pytorch_model.pt \
   --port 10096 \
@@ -142,7 +142,7 @@ CUDA_VISIBLE_DEVICES=5 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=1 python deployment/model_server/server_policy_M1.py \
   --ckpt_path /remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Checkpoints/debug_0423_libero_train/checkpoints/steps_40000_pytorch_model.pt \
   --port 10094 \
@@ -159,12 +159,12 @@ export PYTHONPATH=$PYTHONPATH:${LIBERO_HOME}
 export PYTHONPATH=$(pwd):${PYTHONPATH}
 
 CUDA_VISIBLE_DEVICES=0 python examples/LIBERO/eval_libero.py \
-  --args.pretrained-path /remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Checkpoints/debug_0423_libero_train/checkpoints/steps_40000_pytorch_model.pt \
+  --args.pretrained-path /remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Checkpoints/20260504_035503_libero_goal_B_prefix_dino_xattn/checkpoints/steps_30000_pytorch_model.pt \
   --args.host 127.0.0.1 \
   --args.port 10094 \
   --args.task-suite-name libero_goal \
   --args.num-trials-per-task 50 \
-  --args.video-out-path results/libero_goal/goal_run_ours_2
+  --args.video-out-path results/libero_goal/goal_run_phase2_B_30k
 ```
 
 ### Long
@@ -172,7 +172,7 @@ CUDA_VISIBLE_DEVICES=0 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=7 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Long/checkpoints/steps_30000_pytorch_model.pt \
   --port 10097 \

@@ -41,8 +41,8 @@ https://github.com/user-attachments/assets/e83ae046-a503-46a8-95e4-ef381919b7f8
 git clone https://github.com/InternRobotics/InternVLA-M1
 
 # Create conda environment
-conda create -n internvla-m1 python=3.10 -y
-conda activate internvla-m1
+conda create -n internvla-m1-xformers python=3.10 -y
+conda activate internvla-m1-xformers
 
 # Install requirements
 pip install -r requirements.txt

@@ -134,7 +134,7 @@ The evaluation uses two terminals:
 ### Step 1. Start the policy server
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CKPT_PATH=playground/Pretrained_models/InternVLA-M1-Pretrain-RT-1-Bridge/checkpoints/steps_50000_pytorch_model.pt \
 GPU_ID=2 \
 PORT=10093 \

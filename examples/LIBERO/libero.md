@@ -21,7 +21,7 @@ Each suite uses its own checkpoint on both the server and client side. Start the
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=4 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Spatial/checkpoints/steps_30000_pytorch_model.pt \
   --port 10095 \
@@ -46,7 +46,7 @@ CUDA_VISIBLE_DEVICES=4 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=1 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Object/checkpoints/steps_30000_pytorch_model.pt \
   --port 10096 \
@@ -71,7 +71,7 @@ CUDA_VISIBLE_DEVICES=5 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=1 python deployment/model_server/server_policy_M1.py \
   --ckpt_path /remote-home/share/chenglong/Workplace/InternVLA-M1/playground/Checkpoints/debug_0423_libero_train/checkpoints/steps_40000_pytorch_model.pt \
   --port 10094 \
@@ -96,7 +96,7 @@ CUDA_VISIBLE_DEVICES=0 python examples/LIBERO/eval_libero.py \
 Server:
 
 ```bash
-conda activate internvla-m1
+conda activate internvla-m1-xformers
 CUDA_VISIBLE_DEVICES=7 python deployment/model_server/server_policy_M1.py \
   --ckpt_path playground/Pretrained_models/InternVLA-M1-LIBERO-Long/checkpoints/steps_30000_pytorch_model.pt \
   --port 10097 \
