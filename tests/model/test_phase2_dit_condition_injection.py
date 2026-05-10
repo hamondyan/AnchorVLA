@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import torch
 from torch import nn
@@ -215,6 +216,19 @@ class ActionModelWrapperTest(unittest.TestCase):
         self.assertEqual(noise_pred.shape, gt_action.shape)
         self.assertEqual(noise.shape, gt_action.shape)
         self.assertEqual(timestep.shape, (2,))
+
+
+class M1PrecisionSourceTest(unittest.TestCase):
+    def test_m1_does_not_use_fp32_autocast_for_diffusion_loss(self):
+        source = Path("InternVLA/model/framework/M1.py").read_text(encoding="utf-8")
+
+        self.assertNotIn('torch.autocast("cuda", dtype=torch.float32)', source)
+        self.assertIn("diffusion_loss_dtype", source)
+
+    def test_m1_casts_action_tensor_to_condition_dtype(self):
+        source = Path("InternVLA/model/framework/M1.py").read_text(encoding="utf-8")
+
+        self.assertIn("dtype=action_condition.dtype", source)
 
 
 if __name__ == "__main__":

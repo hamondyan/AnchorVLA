@@ -1,5 +1,7 @@
 from accelerate import Accelerator, DeepSpeedPlugin
 
+from InternVLA.training.precision_utils import get_mixed_precision
+
 
 def build_accelerator(cfg):
     """Build Accelerate state from the resolved training config."""
@@ -11,6 +13,7 @@ def build_accelerator(cfg):
     if gradient_clipping is not None:
         gradient_clipping = float(gradient_clipping)
 
+    mixed_precision = get_mixed_precision(cfg)
     deepspeed_plugin = DeepSpeedPlugin(
         gradient_accumulation_steps=gradient_accumulation_steps,
         gradient_clipping=gradient_clipping,
@@ -18,6 +21,7 @@ def build_accelerator(cfg):
     accelerator = Accelerator(
         deepspeed_plugin=deepspeed_plugin,
         gradient_accumulation_steps=gradient_accumulation_steps,
+        mixed_precision=mixed_precision,
     )
     accelerator.print(accelerator.state)
     return accelerator

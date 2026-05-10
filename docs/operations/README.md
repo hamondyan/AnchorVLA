@@ -29,6 +29,10 @@ Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
   `CheckpointLoadPlan` to skip base weights only when a full checkpoint covers
   Qwen/DINO; partial reload with missing keys or incomplete coverage must fail
   fast.
+- Training precision control details are in
+  `docs/update/precision_control.md`. Core rule: `trainer.mixed_precision` is
+  the single source of truth; DeepSpeed launch configs only choose ZeRO/resource
+  strategy and the runtime checks resolved precision plus main-module dtypes.
 
 ## Phase 2
 

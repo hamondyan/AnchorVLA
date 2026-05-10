@@ -1,4 +1,5 @@
 {
+    "_deprecated": "Use zero*_bf16.yaml or zero2_fp32.yaml. trainer.mixed_precision is the single source of truth for precision.",
     "fp16": {
         "enabled": "auto",
         "loss_scale": 0,

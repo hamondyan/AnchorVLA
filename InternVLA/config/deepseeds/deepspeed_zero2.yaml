@@ -1,3 +1,5 @@
+# Deprecated: use zero2_bf16.yaml, zero1_bf16.yaml, or zero3_bf16.yaml instead.
+# trainer.mixed_precision is the single source of truth for precision.
 compute_environment: LOCAL_MACHINE
 debug: false
 deepspeed_config:

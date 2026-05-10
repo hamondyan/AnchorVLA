@@ -8,6 +8,7 @@ from qwen_vl_utils import process_vision_info
 
 
 from accelerate.logging import get_logger
+from InternVLA.training.precision_utils import autocast_context, get_mixed_precision, get_precision_dtype
 
 logger = get_logger(__name__)
 
@@ -19,16 +20,16 @@ DEFAULT_VIDEO_TOKEN = "<video>"
 
 
 def _resolve_config_only_dtype(config, model_config):
+    trainer_config = getattr(config, "trainer", None)
+    if trainer_config:
+        return get_precision_dtype(get_mixed_precision(config))
+
     dtype = getattr(model_config, "torch_dtype", None)
     if isinstance(dtype, torch.dtype):
         return dtype
 
     if isinstance(dtype, str) and dtype not in {"auto", "None"}:
         return getattr(torch, dtype.replace("torch.", ""), None)
-
-    trainer_config = getattr(config, "trainer", None)
-    if trainer_config and getattr(trainer_config, "enable_mixed_precision_training", False):
-        return torch.bfloat16
 
     return None
 
@@ -45,7 +46,7 @@ class _QWen_VL_Interface(nn.Module):
 
     Notes:
         - Keeps original model behavior; does not modify internal architecture.
-        - Mixed precision handled via torch.autocast in forward / generate.
+        - Mixed precision is controlled by the caller's training autocast and generate helper.
         - Adaptation layer can be extended for future multi-modal routing if needed.
     """
 
@@ -78,7 +79,7 @@ class _QWen_VL_Interface(nn.Module):
 
         Notes:
             - device_map='cuda' is passed to from_pretrained (single or multi-GPU depending on HF accelerate mapping).
-            - torch_dtype='auto' lets HF decide best available (prefers bfloat16 on supported hardware).
+            - torch_dtype is derived from trainer.mixed_precision.
             - tokenizer padding_side forced to 'left' (important for generation + KV caching alignment).
         """
         super().__init__()
@@ -90,7 +91,7 @@ class _QWen_VL_Interface(nn.Module):
             model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                 model_id,
                 attn_implementation="flash_attention_2",
-                torch_dtype="auto",
+                torch_dtype=get_precision_dtype(get_mixed_precision(config)),
                 device_map="cuda",
             )
         else:
@@ -146,26 +147,25 @@ class _QWen_VL_Interface(nn.Module):
             CausalLMOutputWithPast | tuple: HF-standard structure (logits, past_key_values, hidden_states, etc.).
 
         Notes:
-            - Autocast(bfloat16) used for efficiency.
+            - Training autocast is owned by the training loop.
             - padding_side already set to 'left' in tokenizer at init.
             - Hidden states required for auxiliary alignment or feature extraction modules.
         """
 
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            outputs = self.model(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                pixel_values=pixel_values,
-                image_grid_thw=image_grid_thw,
-                labels=labels,
-                use_cache=use_cache,
-                output_attentions=output_attentions,
-                output_hidden_states=output_hidden_states,
-                return_dict=return_dict,
-                past_key_values=past_key_values,
-                inputs_embeds=inputs_embeds,
-                **kwargs,
-            )
+        outputs = self.model(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            pixel_values=pixel_values,
+            image_grid_thw=image_grid_thw,
+            labels=labels,
+            use_cache=use_cache,
+            output_attentions=output_attentions,
+            output_hidden_states=output_hidden_states,
+            return_dict=return_dict,
+            past_key_values=past_key_values,
+            inputs_embeds=inputs_embeds,
+            **kwargs,
+        )
 
         return outputs
 
@@ -195,10 +195,12 @@ class _QWen_VL_Interface(nn.Module):
             GenerateOutput | Model-dependent generation return.
 
         Notes:
-            - Uses autocast(float16); relies on attribute enable_mixed_precision_training.
+            - Uses the unified trainer.mixed_precision autocast policy.
             - For iterative dialogue, caller manages past_key_values externally.
         """
-        with torch.autocast("cuda", enabled=self.enable_mixed_precision_training, dtype=torch.float16):
+        mixed_precision = get_mixed_precision(self.config)
+        device_type = "cuda" if input_ids.is_cuda else "cpu"
+        with autocast_context(mixed_precision, device_type=device_type):
             generation_output = self.model.generate(
                 input_ids=input_ids,
                 attention_mask=attention_mask,

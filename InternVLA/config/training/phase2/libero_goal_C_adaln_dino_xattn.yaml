@@ -119,6 +119,8 @@ trainer:
   logging_frequency: 10
   gradient_clipping: 1.0
   gradient_accumulation_steps: 2
+  mixed_precision: bf16
+  diffusion_loss_dtype: fp32
 
   optimizer:
     name: AdamW
@@ -131,4 +133,5 @@ trainer:
   resume_epoch: null
   resume_step: null
   enable_gradient_checkpointing: true
+  # Deprecated; precision is controlled by mixed_precision.
   enable_mixed_precision_training: true

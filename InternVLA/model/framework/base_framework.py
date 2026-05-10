@@ -25,6 +25,7 @@ from InternVLA.model.tools import auto_get_trainable_modules
 
 from InternVLA.model.framework.share_tools import read_mode_config
 from InternVLA.model.framework.load_plan import build_checkpoint_load_plan, load_checkpoint_state_dict
+from InternVLA.training.precision_utils import cast_model_to_mixed_precision, get_mixed_precision
 from InternVLA.training.trainer_utils import initialize_overwatch
 from InternVLA.model.framework.share_tools import dict_to_namespace
 
@@ -106,6 +107,7 @@ class baseframework(nn.Module):
                 logger.warning(f"Unexpected keys in state_dict: {unexpected_keys}")
 
             raise e
+        FrameworkModel = cast_model_to_mixed_precision(FrameworkModel, get_mixed_precision(FrameworkModel.config))
 
         # **ensure model is on GPU**
         FrameworkModel = FrameworkModel

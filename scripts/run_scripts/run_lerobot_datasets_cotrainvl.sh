@@ -24,36 +24,47 @@ run_id=debug_0910_internM1_cotrain
 
 export WANDB_MODE=disabled
 
+ds_config="${DS_CONFIG:-InternVLA/config/deepseeds/zero2_bf16.yaml}"
 
+
+cmd=(
+  accelerate launch
+  --config_file "${ds_config}"
+  --num_processes 8
+  InternVLA/training/train_internvla_cotrain.py
+  --config_yaml ./InternVLA/config/training/internvla_cotrain_oxe.yaml
+  --framework.framework_py "${Framework_name}"
+  --framework.qwenvl.base_vlm "${base_vlm}"
+  --datasets.vlm_data.dataset_use "${llavadata}"
+  --datasets.vla_data.data_root_dir "${oxe_data_root}"
+  --datasets.vla_data.data_mix "${data_mix}"
+  --datasets.vla_data.per_device_batch_size 16
+  --datasets.vlm_data.per_device_batch_size 4
+  --trainer.freeze_modules "${freeze_module_list}"
+  --trainer.max_train_steps 100000
+  --trainer.save_interval 20000
+  --trainer.eval_interval 100
+  --trainer.learning_rate.base 4e-5
+  --trainer.gradient_accumulation_steps 2
+  --run_root_dir "${run_root_dir}"
+  --run_id "${run_id}"
+  --wandb_project internvla
+  --wandb_entity your_id
+)
+
+cmd+=("$@")
+
+printf 'Running command:\n'
+printf ' %q' "${cmd[@]}"
+printf '\n'
+
+if [[ "${DRY_RUN:-0}" == "1" ]]; then
+  exit 0
+fi
 
 output_dir=${run_root_dir}/${run_id}
 mkdir -p ${output_dir}
 # mv this script to the output dir
 cp $0 ${output_dir}/
 
-
-accelerate launch \
-  --config_file InternVLA/config/deepseeds/deepspeed_zero2.yaml \
-  --num_processes 8 \
-  InternVLA/training/train_internvla_cotrain.py \
-  --config_yaml ./InternVLA/config/training/internvla_cotrain_oxe.yaml \
-  --framework.framework_py ${Framework_name} \
-  --framework.qwenvl.base_vlm ${base_vlm} \
-  --datasets.vlm_data.dataset_use ${llavadata} \
-  --datasets.vla_data.data_root_dir ${oxe_data_root}\
-  --datasets.vla_data.data_mix ${data_mix} \
-  --datasets.vla_data.per_device_batch_size 16 \
-  --datasets.vlm_data.per_device_batch_size 4 \
-  --trainer.freeze_modules  ${freeze_module_list} \
-  --trainer.max_train_steps 100000 \
-  --trainer.save_interval 20000 \
-  --trainer.eval_interval 100 \
-  --trainer.learning_rate.base 4e-5 \
-  --trainer.gradient_accumulation_steps 2 \
-  --run_root_dir ${run_root_dir} \
-  --run_id ${run_id} \
-  --wandb_project internvla \
-  --wandb_entity your_id \
-  # --is_debug True
-
-
+"${cmd[@]}"

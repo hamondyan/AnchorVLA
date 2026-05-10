@@ -32,6 +32,7 @@ from InternVLA.model.modules.action_model.DiTActionHeader import get_action_mode
 from InternVLA.model.modules.dino_model.dino import get_dino_model
 from InternVLA.model.framework.load_plan import CheckpointLoadPlan
 from InternVLA.training.trainer_utils.metrics import resize_images
+from InternVLA.training.precision_utils import autocast_context, get_diffusion_loss_dtype, get_mixed_precision
 
 
 class InternVLA_M1(baseframework):
@@ -139,14 +140,12 @@ class InternVLA_M1(baseframework):
 
         # Step 1: QWenVL input format
         qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            qwenvl_outputs = self.qwen_vl_interface(
-                **qwen_inputs,
-                output_attentions=False,
-                output_hidden_states=True,
-                return_dict=True,
-            )
-            pass
+        qwenvl_outputs = self.qwen_vl_interface(
+            **qwen_inputs,
+            output_attentions=False,
+            output_hidden_states=True,
+            return_dict=True,
+        )
 
         # Step 2: DINO Forward
         image_tensors = self.dino_encoder.prepare_dino_input(batch_images)  #
@@ -159,31 +158,34 @@ class InternVLA_M1(baseframework):
         )
 
         # Step 4: Action Expert Forward and Loss
-        with torch.autocast("cuda", dtype=torch.float32):
+        # here is a tips to accelerate training speed, by repeating each sample for several times @ref to CogACT
+        actions = torch.tensor(np.array(actions), device=action_condition.device, dtype=action_condition.dtype)  # [B, chunk, 7]
+        actions_future = actions[:, -(self.future_action_window_size + 1) :, :]
 
-            # here is a tips to accelerate training speed, by repeating each sample for several times @ref to CogACT
-            actions = torch.tensor(np.array(actions), device=action_condition.device)  # [B, chunk, 7]
-            actions_future = actions[:, -(self.future_action_window_size + 1) :, :]
+        # tips: Repeat 'actions' 'repeated_diffusion_steps' times, resulting in [repeated_diffusion_steps*B, T, D]
+        repeated_diffusion_steps = (
+            self.config.trainer.get("repeated_diffusion_steps", 4) if self.config and self.config.trainer else 4
+        )
+        actions_repeated = actions_future.repeat(repeated_diffusion_steps, 1, 1)
+        action_condition = action_condition.repeat(
+            repeated_diffusion_steps, 1, 1
+        )  # [repeated_diffusion_steps*B, T, D_action]
+        if dino_context is not None:
+            dino_context = dino_context.repeat(repeated_diffusion_steps, 1, 1)
 
-            # tips: Repeat 'actions' 'repeated_diffusion_steps' times, resulting in [repeated_diffusion_steps*B, T, D]
-            repeated_diffusion_steps = (
-                self.config.trainer.get("repeated_diffusion_steps", 4) if self.config and self.config.trainer else 4
-            )
-            actions_repeated = actions_future.repeat(repeated_diffusion_steps, 1, 1)
-            action_condition = action_condition.repeat(
-                repeated_diffusion_steps, 1, 1
-            )  # [repeated_diffusion_steps*B, T, D_action]
-            if dino_context is not None:
-                dino_context = dino_context.repeat(repeated_diffusion_steps, 1, 1)
+        # DiT noise add and predict
+        noise_pred, noise, timestep = self.action_model(
+            actions_repeated,
+            action_condition,
+            dino_context=dino_context,
+        )
 
-            # DiT noise add and predict
-            noise_pred, noise, timestep = self.action_model(
-                actions_repeated,
-                action_condition,
-                dino_context=dino_context,
-            )
-
-            # perdition loss
+        # perdition loss
+        if get_diffusion_loss_dtype(self.config) == "fp32":
+            device_type = "cuda" if noise_pred.is_cuda else "cpu"
+            with torch.autocast(device_type, enabled=False):
+                action_loss = self.action_model.loss(noise_pred.float(), noise.float())
+        else:
             action_loss = self.action_model.loss(noise_pred, noise)
 
         return {"action_loss": action_loss}
@@ -231,7 +233,9 @@ class InternVLA_M1(baseframework):
         inferface_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
         qwen_inputs = inferface_inputs
 
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        mixed_precision = get_mixed_precision(self.config)
+        device_type = "cuda" if next(self.parameters()).is_cuda else "cpu"
+        with autocast_context(mixed_precision, device_type=device_type):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,
                 output_hidden_states=True,
@@ -242,7 +246,7 @@ class InternVLA_M1(baseframework):
             image_tensors = self.dino_encoder.prepare_dino_input(batch_images)
             dino_features = self.dino_encoder(image_tensors)
 
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with autocast_context(mixed_precision, device_type=device_type):
 
             action_condition_feature, dino_context = self._build_action_condition(
                 qwenvl_outputs.hidden_states,

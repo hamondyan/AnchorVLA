@@ -12,6 +12,7 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-3,4,7}"
 export WANDB_MODE="${WANDB_MODE:-disabled}"
 
 config_yaml="${CONFIG_YAML:-InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml}"
+ds_config="${DS_CONFIG:-InternVLA/config/deepseeds/zero2_bf16.yaml}"
 base_vlm="${BASE_VLM:-${repo_root}/playground/Pretrained_models/InternVLA-M1}"
 data_root_dir="${DATA_ROOT_DIR:-playground/Datasets/LEROBOT_LIBERO_DATA}"
 run_root_dir="${RUN_ROOT_DIR:-./playground/Checkpoints}"
@@ -38,7 +39,7 @@ fi
 
 cmd=(
   accelerate launch
-  --config_file InternVLA/config/deepseeds/deepspeed_zero2.yaml
+  --config_file "${ds_config}"
   --num_processes "${num_processes}"
   InternVLA/training/train_internvla.py
   --config_yaml "${config_yaml}"
@@ -64,6 +65,8 @@ append_override GRADIENT_ACCUMULATION_STEPS --trainer.gradient_accumulation_step
 append_override LEARNING_RATE --trainer.learning_rate.base
 append_override MAX_TRAIN_STEPS --trainer.max_train_steps
 append_override SAVE_INTERVAL --trainer.save_interval
+
+cmd+=("$@")
 
 printf 'Running command:\n'
 printf ' %q' "${cmd[@]}"

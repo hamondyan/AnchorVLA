@@ -29,6 +29,14 @@ from InternVLA.training.trainer_utils.metrics import TrainerUtils
 from InternVLA.training.trainer_utils.metrics import build_param_lr_groups
 from InternVLA.training.trainer_utils.model_loading import build_training_load_plan, load_checkpoint_and_freeze_model
 from InternVLA.training.accelerator_utils import build_accelerator
+from InternVLA.training.precision_utils import (
+    assert_deepspeed_precision_matches,
+    assert_main_module_dtypes,
+    autocast_context,
+    cast_model_to_mixed_precision,
+    get_deepspeed_precision_state,
+    get_mixed_precision,
+)
 
 # Sane Defaults
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -122,6 +130,7 @@ class VLATrainer(TrainerUtils):
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
         self.accelerator = accelerator
+        self.mixed_precision = get_mixed_precision(cfg)
 
         # training status tracking
         self.completed_steps = 0
@@ -140,6 +149,7 @@ class VLATrainer(TrainerUtils):
             self.vla_train_dataloader,
             # self.vlm_train_dataloader
         )
+        self._check_precision_state()
 
         self._init_wandb()
         self._init_checkpointing()
@@ -151,6 +161,16 @@ class VLATrainer(TrainerUtils):
             * self.accelerator.num_processes
             * self.accelerator.gradient_accumulation_steps
         )
+
+    def _check_precision_state(self):
+        assert_deepspeed_precision_matches(self.mixed_precision, self.accelerator)
+        unwrapped_model = self.accelerator.unwrap_model(self.model)
+        dtype_summary = assert_main_module_dtypes(unwrapped_model, self.mixed_precision)
+        if self.accelerator.is_main_process:
+            logger.info(f"  Mixed precision type = {self.accelerator.mixed_precision}")
+            logger.info(f"  DeepSpeed precision state = {get_deepspeed_precision_state(self.accelerator)}")
+            for module_name, summary in dtype_summary.items():
+                logger.info(f"  {module_name} parameter dtypes = {summary}")
 
     def _init_wandb(self):
         """initialize Weights & Biases"""
@@ -328,13 +348,14 @@ class VLATrainer(TrainerUtils):
             logger.info(f"  Per device batch size = {self.config.datasets.vla_data.per_device_batch_size}")
             logger.info(f"  Gradient accumulation steps = {self.config.trainer.gradient_accumulation_steps}")
             logger.info(f"  Accelerator gradient accumulation steps = {self.accelerator.gradient_accumulation_steps}")
+            logger.info(f"  Mixed precision = {self.mixed_precision}")
             logger.info(f"  Total batch size = {self.total_batch_size}")
 
     def _train_step(self, batch_vla, batch_vlm=None):
         """execute single training step"""
         with self.accelerator.accumulate(self.model):
             # VLA task forward propagation
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with autocast_context(self.mixed_precision, device_type="cuda"):
                 output_dict = self.model.forward(batch_vla)
 
                 action_loss = output_dict["action_loss"]
@@ -385,6 +406,7 @@ def main(cfg, accelerator) -> None:
     vla_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
 
     vla = load_checkpoint_and_freeze_model(cfg, vla)
+    vla = cast_model_to_mixed_precision(vla, get_mixed_precision(cfg))
 
     # set optimizer and scheduler
     optimizer, lr_scheduler = setup_optimizer_and_scheduler(model=vla, cfg=cfg)
