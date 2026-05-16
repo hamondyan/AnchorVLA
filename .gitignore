@@ -205,7 +205,7 @@ scripts/*
 
 
 tests/
-docs/
+#docs/
 AGENTS.md
 .claude/
 playground/

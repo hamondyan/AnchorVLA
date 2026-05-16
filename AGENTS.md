@@ -90,6 +90,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 4. **禁止擅自开分支**: 严禁私自创建新 worktree. 可以给建议, 但必须用户明确同意后方可操作.
 5. **自检与精简**: 每次改动后, 严格执行 [Review 查 Bug 然后第一性原理分析] 流程, 思考是否有更简单, 更稳健的实现.
 6. **记忆保存**: 在完成重要任务、修复问题或形成可复用经验后, 将结论提炼为简短、可执行的记录, 保存到下方 [Memory](#memory) 中; 避免记录临时细节、未经验证的猜测或一次性信息.
+7. **说明更新**: 在完成任何重要任务、修复任何问题或形成任何结论后, 评估是否需要更新本说明以反映新的最佳实践、工作约定或项目上下文; 如果需要, 进行更新以确保说明始终准确、相关和有用.
 
 <skills_system priority="1">
 
@@ -215,4 +216,4 @@ Usage notes:
 - Phase2 LIBERO 正式训练按“一实验一 YAML + 通用 sh 入口”管理：B/C 配置在 `InternVLA/config/training/phase2/`，`scripts/run_scripts/run_libero_train.sh` 只负责资源/路径/run_id，默认不覆盖结构参数或训练超参；临时 smoke 才用环境变量显式 override。
 - 模型加载优化详情见 `docs/update/model_loading_optimization.md`；核心规则是用 `CheckpointLoadPlan` 只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 本仓库 `.gitignore` 忽略 `tests/`；提交新测试需 `git add -f`。
-- 当前 DeepSpeed/Accelerate 配置若不显式启用 `mixed_precision: bf16`，`bf16.enabled: auto` 会解析为 false，ZeRO-2 prepare 会把已有 bf16 参数转成 fp32，导致 `accelerator.get_state_dict()` 保存全 fp32 ckpt。
+- 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。
