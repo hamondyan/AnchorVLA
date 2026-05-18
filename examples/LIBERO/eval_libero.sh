@@ -1,18 +1,18 @@
 #!/bin/bash
 
 
-export LIBERO_HOME=./Projects/LIBERO
+export LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO
 export LIBERO_CONFIG_PATH=${LIBERO_HOME}/libero
 
 export PYTHONPATH=$PYTHONPATH:${LIBERO_HOME} # let eval_libero find the LIBERO tools
 export PYTHONPATH=$(pwd):${PYTHONPATH} # let LIBERO find the websocket tools from main repo
 
 
-your_ckpt=/mnt/petrelfs/yujunqiu/code/vla-baseline/intern-clean5/playground/Checkpoints/open_source/0903_libero_goal_augsteps_0_wo_flash_attention_wo_augsteps_two_view_action_chunk_8_pretrained_vlm/checkpoints/steps_30000_pytorch_model.pt
+your_ckpt=/public/home/chenglongyan/workspace/AnchorVLA/playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Spatial/checkpoints/steps_30000_pytorch_model.pt
 
 folder_name=$(echo "$your_ckpt" | awk -F'/' '{print $(NF-2)"_"$(NF-1)"_"$NF}')
 
-task_suite_name=libero_goal
+task_suite_name=libero_spatial
 num_trials_per_task=50
 video_out_path="results/${task_suite_name}/${folder_name}"
 
