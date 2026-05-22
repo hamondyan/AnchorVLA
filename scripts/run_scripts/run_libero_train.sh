@@ -16,6 +16,7 @@ ds_config="${DS_CONFIG:-InternVLA/config/deepseeds/zero1_bf16.yaml}"
 base_vlm="${BASE_VLM:-${repo_root}/playground/Pretrained_models/InternVLA-M1}"
 data_root_dir="${DATA_ROOT_DIR:-playground/Datasets/LEROBOT_LIBERO_DATA}"
 run_root_dir="${RUN_ROOT_DIR:-./playground/Checkpoints}"
+main_process_port="${MAIN_PROCESS_PORT:-${MASTER_PORT:-}}"
 
 num_processes="$(awk -F',' '{print NF}' <<< "${CUDA_VISIBLE_DEVICES}")"
 config_name="$(basename "${config_yaml}" .yaml)"
@@ -41,6 +42,11 @@ cmd=(
   accelerate launch
   --config_file "${ds_config}"
   --num_processes "${num_processes}"
+)
+if [[ -n "${main_process_port}" ]]; then
+  cmd+=(--main_process_port "${main_process_port}")
+fi
+cmd+=(
   InternVLA/training/train_internvla.py
   --config_yaml "${config_yaml}"
   --framework.qwenvl.base_vlm "${base_vlm}"
