@@ -197,7 +197,15 @@ class StrictCFGTest(unittest.TestCase):
         dino_context = torch.randn(2, 7, 32)
         captured = {}
 
-        def fake_forward(x_in, t_in, z_in, dino_context=None, force_drop_ids=None):
+        def fake_forward(
+            x_in,
+            t_in,
+            z_in,
+            dino_context=None,
+            anchor_adaln_context=None,
+            anchor_cross_attn_context=None,
+            force_drop_ids=None,
+        ):
             captured["x"] = x_in.detach().clone()
             captured["t"] = t_in.detach().clone()
             captured["z"] = z_in.detach().clone()
@@ -237,7 +245,7 @@ class StrictCFGTest(unittest.TestCase):
         dino_context = torch.randn(2, 7, 32)
         force_drop_ids = torch.tensor([0, 1])
 
-        dropped_z, dropped_dino = model.apply_condition_dropout(
+        dropped_z, dropped_dino, dropped_anchor_adaln, dropped_anchor_cross = model.apply_condition_dropout(
             z,
             dino_context=dino_context,
             force_drop_ids=force_drop_ids,
@@ -247,6 +255,8 @@ class StrictCFGTest(unittest.TestCase):
         torch.testing.assert_close(dropped_dino[0], dino_context[0])
         torch.testing.assert_close(dropped_z[1], model.z_embedder.uncondition)
         torch.testing.assert_close(dropped_dino[1], model.null_dino_token.expand(1, 7, -1)[0])
+        self.assertIsNone(dropped_anchor_adaln)
+        self.assertIsNone(dropped_anchor_cross)
 
 
 class AnchorInjectionTest(unittest.TestCase):
