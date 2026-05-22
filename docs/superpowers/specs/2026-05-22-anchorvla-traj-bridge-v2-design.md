@@ -220,7 +220,7 @@ Do not add silent fallbacks or heuristic target repairs.
 ## Verification Plan
 
 1. Parameter-count probe for candidate bridge configs; record the chosen ratio.
-2. CPU or single-GPU shape/unit smoke for bridge outputs, aux losses, and all three DiT variant paths.
+2. GPU shape/unit smoke for bridge outputs, aux losses, and all three DiT variant paths.
 3. Compute-node one-step forward/backward smoke for `replace`, `adaln`, and `cross_attn`.
 4. Fixed-sample overfit: run `replace` first, then shorter `adaln` and `cross_attn` checks.
 5. Four-suite training probe for mixed LIBERO sampling, `state`, `anchor_targets`, and loss logging.
