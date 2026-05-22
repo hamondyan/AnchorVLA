@@ -47,15 +47,9 @@ def _load_local_dinov2_backbone(backone_name: str, load_pretrained: bool):
 
 
 def _load_dinov2_backbone(backone_name: str, load_pretrained: bool):
-    try:
-        return torch.hub.load("facebookresearch/dinov2", backone_name, pretrained=load_pretrained)
-    except Exception as remote_error:
-        try:
-            return _load_local_dinov2_backbone(backone_name, load_pretrained=load_pretrained)
-        except FileNotFoundError:
-            raise RuntimeError(
-                f"Failed to load DINOv2 '{backone_name}' from torch hub, and local hub code is missing"
-            ) from remote_error
+    if os.path.isdir(_get_local_dinov2_hub_path()):
+        return _load_local_dinov2_backbone(backone_name, load_pretrained=load_pretrained)
+    return torch.hub.load("facebookresearch/dinov2", backone_name, pretrained=load_pretrained)
 
 
 class DINOv2BackBone(nn.Module):

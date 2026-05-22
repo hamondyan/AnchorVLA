@@ -15,6 +15,9 @@ def make_LeRobotSingleDataset(
     data_name: str,
     robot_type: str,
     delete_pause_frame: bool = False,
+    return_state: bool = False,
+    return_anchor_targets: bool = False,
+    anchor_target_config: dict | None = None,
 ) -> LeRobotSingleDataset:
     """
     Make a LeRobotSingleDataset object.
@@ -42,6 +45,9 @@ def make_LeRobotSingleDataset(
         embodiment_tag=embodiment_tag,
         video_backend="torchvision_av",
         delete_pause_frame=delete_pause_frame,
+        return_state=return_state,
+        return_anchor_targets=return_anchor_targets,
+        anchor_target_config=anchor_target_config,
     )
 
 def get_vla_dataset(
@@ -58,6 +64,10 @@ def get_vla_dataset(
     """
     data_root_dir = data_cfg.data_root_dir
     data_mix = data_cfg.data_mix
+    return_state = data_cfg.get("return_state", False)
+    return_anchor_targets = data_cfg.get("return_anchor_targets", False)
+    anchor_target_config = data_cfg.get("anchor_target_config", None)
+    debug_fixed_sample = data_cfg.get("debug_fixed_sample", None)
     mixture_spec = DATASET_NAMED_MIXTURES[data_mix]
     included_datasets, filtered_mixture_spec = set(), []
     for d_name, d_weight, robot_type in mixture_spec:  
@@ -71,7 +81,18 @@ def get_vla_dataset(
 
     dataset_mixture = []
     for d_name, d_weight, robot_type in filtered_mixture_spec:
-        dataset_mixture.append((make_LeRobotSingleDataset(Path(data_root_dir), d_name, robot_type, delete_pause_frame=delete_pause_frame), d_weight))
+        dataset_mixture.append((
+            make_LeRobotSingleDataset(
+                Path(data_root_dir),
+                d_name,
+                robot_type,
+                delete_pause_frame=delete_pause_frame,
+                return_state=return_state,
+                return_anchor_targets=return_anchor_targets,
+                anchor_target_config=anchor_target_config,
+            ),
+            d_weight,
+        ))
 
     return LeRobotMixtureDataset(
         dataset_mixture,
@@ -79,6 +100,7 @@ def get_vla_dataset(
         balance_dataset_weights=balance_dataset_weights,
         balance_trajectory_weights=balance_trajectory_weights,
         seed=seed,
+        debug_fixed_sample=debug_fixed_sample,
         **kwargs,
     )
 

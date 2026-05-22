@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${repo_root}"
 
-export NCCL_SOCKET_IFNAME="${NCCL_SOCKET_IFNAME:-eth0}"
+#export NCCL_SOCKET_IFNAME="${NCCL_SOCKET_IFNAME:-eth0}"
 # InfiniBand devices not available on the default machine, using Ethernet only.
 # export NCCL_IB_HCA=mlx5_2,mlx5_3
 

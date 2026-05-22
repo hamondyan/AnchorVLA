@@ -86,6 +86,7 @@ class M1Inference:
         self, 
         images, 
         task_description: Optional[str] = None,
+        state: Optional[np.ndarray] = None,
         step: int = 0,
         **kwargs
     ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
@@ -111,6 +112,8 @@ class M1Inference:
             "use_ddim": self.use_ddim,
             "num_ddim_steps": self.num_ddim_steps,
         }
+        if state is not None:
+            vla_input["batch_states"] = [state]
 
 
 

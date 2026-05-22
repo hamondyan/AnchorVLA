@@ -47,6 +47,7 @@ from InternVLA.dataloader.gr00t_lerobot.schema import (
     LeRobotStateActionMetadata,
 )
 from InternVLA.dataloader.gr00t_lerobot.transform import ComposedModalityTransform
+from InternVLA.dataloader.gr00t_lerobot.anchor_targets import AnchorTargetConfig, extract_anchor_targets
 
 from functools import partial
 from typing import Tuple, List
@@ -60,6 +61,24 @@ LE_ROBOT_STATS_FILENAME = "meta/stats_gr00t.json"
 LE_ROBOT_DATA_FILENAME = "data/*/*.parquet"
 LE_ROBOT_STEPS_FILENAME = "meta/steps.pkl"
 EPSILON = 5e-4
+
+def _concat_step_modality(data: dict, keys: list[str], dtype=None) -> np.ndarray:
+    arrays = [data[key] for key in keys]
+    if not arrays:
+        raise ValueError("Cannot concatenate an empty modality key list")
+    concatenated = np.concatenate(arrays, axis=1)
+    if dtype is not None:
+        concatenated = concatenated.astype(dtype)
+    return concatenated
+
+
+def _build_anchor_target_config(config: AnchorTargetConfig | dict | None) -> AnchorTargetConfig:
+    if config is None:
+        return AnchorTargetConfig()
+    if isinstance(config, AnchorTargetConfig):
+        return config
+    return AnchorTargetConfig(**dict(config))
+
 
 def calculate_dataset_statistics(parquet_paths: list[Path]) -> dict:
     """Calculate the dataset statistics of all columns for a list of parquet files."""
@@ -118,6 +137,9 @@ class LeRobotSingleDataset(Dataset):
         video_backend_kwargs: dict | None = None,
         transforms: ComposedModalityTransform | None = None,
         delete_pause_frame: bool = False,
+        return_state: bool = False,
+        return_anchor_targets: bool = False,
+        anchor_target_config: AnchorTargetConfig | dict | None = None,
     ):
         """
         Initialize the dataset.
@@ -136,6 +158,10 @@ class LeRobotSingleDataset(Dataset):
             raise FileNotFoundError(f"Dataset path {dataset_path} does not exist")
 
         self.delete_pause_frame = delete_pause_frame
+        self.return_state = return_state
+        self.return_anchor_targets = return_anchor_targets
+        self.anchor_target_config = _build_anchor_target_config(anchor_target_config)
+        self._anchor_target_cache: dict[int, dict[str, np.ndarray]] = {}
 
         self.modality_configs = modality_configs
         self.video_backend = video_backend
@@ -734,7 +760,12 @@ class LeRobotSingleDataset(Dataset):
             action.append(data[action_key])
         action = np.concatenate(action, axis=1)
         
-        return dict(action=action, image=images, language=language)
+        sample = dict(action=action, image=images, language=language)
+        if self.return_state:
+            sample["state"] = _concat_step_modality(data, self.modality_keys["state"], dtype=np.float32)
+        if self.return_anchor_targets:
+            sample["anchor_targets"] = self.get_anchor_targets(trajectory_id, base_index)
+        return sample
 
     def get_step_data(self, trajectory_id: int, base_index: int) -> dict:
         """Get the RAW data for a single step in a trajectory. No transforms are applied.
@@ -782,7 +813,9 @@ class LeRobotSingleDataset(Dataset):
                 episode_chunk=chunk_index, episode_index=trajectory_id
             )
             assert parquet_path.exists(), f"Parquet file not found at {parquet_path}"
-            return pd.read_parquet(parquet_path)
+            self.curr_traj_data = pd.read_parquet(parquet_path)
+            self.curr_traj_id = trajectory_id
+            return self.curr_traj_data
 
     def get_trajectory_index(self, trajectory_id: int) -> int:
         """Get the index of the trajectory in the dataset by the trajectory ID.
@@ -963,6 +996,44 @@ class LeRobotSingleDataset(Dataset):
             # padding_strategy="first_last" if state_or_action_cfg.absolute else "zero",
             padding_strategy="zero",           # HACK for realdata
         )
+
+    def get_full_state_or_action(self, modality: str) -> np.ndarray:
+        if modality not in ("state", "action"):
+            raise ValueError(f"Expected state or action modality, got {modality}")
+        assert self.curr_traj_data is not None, "No current trajectory loaded"
+        source_arrays = {}
+        modality_arrays = []
+        le_state_or_action_cfg = getattr(self.lerobot_modality_meta, modality)
+        for full_key in self.modality_keys[modality]:
+            assert full_key.startswith(modality + "."), f"{full_key} must start with {modality}."
+            key = full_key.replace(modality + ".", "")
+            le_key = le_state_or_action_cfg[key].original_key
+            if le_key is None:
+                le_key = key
+            if le_key not in source_arrays:
+                assert le_key in self.curr_traj_data.columns, f"No {le_key} found in current trajectory"
+                source_arrays[le_key] = np.stack(self.curr_traj_data[le_key])
+            data_array = source_arrays[le_key]
+            le_indices = np.arange(
+                le_state_or_action_cfg[key].start,
+                le_state_or_action_cfg[key].end,
+            )
+            modality_arrays.append(data_array[:, le_indices])
+        return np.concatenate(modality_arrays, axis=1).astype(np.float32)
+
+    def get_anchor_targets(self, trajectory_id: int, base_index: int) -> dict[str, np.ndarray]:
+        if trajectory_id not in self._anchor_target_cache:
+            self.curr_traj_data = self.get_trajectory_data(trajectory_id)
+            state = self.get_full_state_or_action("state")
+            action = self.get_full_state_or_action("action")
+            self._anchor_target_cache[trajectory_id] = extract_anchor_targets(
+                state=state,
+                action=action,
+                cfg=self.anchor_target_config,
+            )
+
+        targets = self._anchor_target_cache[trajectory_id]
+        return {key: np.asarray(value[base_index]).copy() for key, value in targets.items()}
 
     def get_language(
         self,
@@ -1364,6 +1435,7 @@ class LeRobotMixtureDataset(Dataset):
         metadata_config: dict = {
             "percentile_mixing_method": "min_max",
         },
+        debug_fixed_sample: dict | None = None,
     ):
         """
         Initialize the mixture dataset.
@@ -1393,6 +1465,7 @@ class LeRobotMixtureDataset(Dataset):
         self.balance_trajectory_weights = balance_trajectory_weights
         self.seed = seed
         self.mode = mode
+        self._debug_fixed_sample: tuple[int, int, int] | None = None
 
         # Set properties for sampling
 
@@ -1464,6 +1537,34 @@ class LeRobotMixtureDataset(Dataset):
         self.set_epoch(0)
 
         self.update_metadata(metadata_config)
+        self._set_debug_fixed_sample(debug_fixed_sample)
+
+    def _set_debug_fixed_sample(self, config: dict | None) -> None:
+        if config is None or not config.get("enabled", False):
+            return
+
+        dataset_index = int(config["dataset_index"])
+        step_index = int(config["step_index"])
+
+        if dataset_index < 0 or dataset_index >= len(self.datasets):
+            raise IndexError(
+                f"debug_fixed_sample.dataset_index={dataset_index} is out of range for {len(self.datasets)} datasets"
+            )
+
+        dataset = self.datasets[dataset_index]
+        if step_index < 0 or step_index >= len(dataset.all_steps):
+            raise IndexError(
+                f"debug_fixed_sample.step_index={step_index} is out of range for "
+                f"{len(dataset.all_steps)} steps in dataset {dataset.dataset_name}"
+            )
+
+        trajectory_id, base_index = dataset.all_steps[step_index]
+        self._debug_fixed_sample = (dataset_index, int(trajectory_id), int(base_index))
+        print(
+            "Debug fixed sample enabled: "
+            f"dataset_index={dataset_index}, dataset={dataset.dataset_name}, "
+            f"step_index={step_index}, trajectory_id={trajectory_id}, base_index={base_index}"
+        )
 
     @property
     def dataset_lengths(self) -> np.ndarray:
@@ -1507,6 +1608,10 @@ class LeRobotMixtureDataset(Dataset):
     def sample_step(self, index: int) -> tuple[LeRobotSingleDataset, int, int]:
         """Sample a single step from the dataset."""
         # return self.sampled_steps[index]
+
+        if self._debug_fixed_sample is not None:
+            dataset_index, trajectory_id, base_index = self._debug_fixed_sample
+            return self.datasets[dataset_index], trajectory_id, base_index
 
         # Set seed
         seed = index if self.mode != "train" else safe_hash((self.epoch, index, self.seed))
@@ -1564,7 +1669,12 @@ class LeRobotMixtureDataset(Dataset):
                     action.append(data[action_key])
                 action = np.concatenate(action, axis=1).astype(np.float16)
                 
-                return dict(action=action, image=images, lang=language)
+                sample = dict(action=action, image=images, lang=language)
+                if dataset.return_state:
+                    sample["state"] = _concat_step_modality(data, dataset.modality_keys["state"], dtype=np.float32)
+                if dataset.return_anchor_targets:
+                    sample["anchor_targets"] = dataset.get_anchor_targets(trajectory_name, step)
+                return sample
                 
             except Exception as e:
                 last_exception = e
@@ -1588,6 +1698,9 @@ class LeRobotMixtureDataset(Dataset):
         Returns:
             int: The length of a single epoch in the mixture.
         """
+        if self._debug_fixed_sample is not None:
+            return 1
+
         # Check for potential issues
         if len(self.datasets) == 0:
             return 0
@@ -2054,6 +2167,3 @@ class LeRobotMixtureDataset(Dataset):
                 dataset.set_transforms_metadata(self.merged_metadata[dataset.tag])
         
         print(f"Applied cached statistics for {len(self.merged_metadata)} embodiment tags.")
-
-
-

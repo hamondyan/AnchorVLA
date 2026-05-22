@@ -2,8 +2,8 @@ run_id: phase2_B_prefix_dino_xattn_libero_goal
 run_root_dir: ./playground/Checkpoints
 seed: 42
 trackers: [jsonl, wandb]
-wandb_entity: your_wandb_entity
-wandb_project: internVLA
+wandb_entity: yanchenglong-ajou-university
+wandb_project: AnchorVLA
 is_debug: false
 
 

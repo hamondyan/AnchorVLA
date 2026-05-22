@@ -166,6 +166,10 @@ eval/SimplerEnv
 results
 nohup.out
 *.out
+
+# Slurm logs
+slurm-*.out
+slurm-*.err
 length_distribution.png
 eval/MMBench/*.jpg
 eval/*/*.jpg

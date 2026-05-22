@@ -321,10 +321,21 @@ class VLATrainer(TrainerUtils):
             batch_images = [example["image"] for example in examples]
             instructions = [example["lang"] for example in examples]  # [B, str]
             actions = [example["action"] for example in examples]  # label
+            predict_kwargs = {}
+            if all("state" in example for example in examples):
+                predict_kwargs["batch_states"] = [example["state"] for example in examples]
+            else:
+                unwrapped_model = self.accelerator.unwrap_model(self.model)
+                if getattr(unwrapped_model, "contact_anchor_bridge", None) is not None:
+                    raise KeyError("Contact Anchor Bridge eval requires sample['state'] for every VLA example.")
 
             # Predict actions using the model
             output_dict = self.model.predict_action(
-                batch_images=batch_images, instructions=instructions, use_ddim=True, num_ddim_steps=20
+                batch_images=batch_images,
+                instructions=instructions,
+                use_ddim=True,
+                num_ddim_steps=20,
+                **predict_kwargs,
             )
 
             normalized_actions = output_dict["normalized_actions"]  # B, T, D
@@ -359,6 +370,7 @@ class VLATrainer(TrainerUtils):
                 output_dict = self.model.forward(batch_vla)
 
                 action_loss = output_dict["action_loss"]
+                action_dit_loss = output_dict.get("action_dit_loss", action_loss)
                 total_loss = action_loss
 
             # VLA backward propagation
@@ -374,9 +386,14 @@ class VLATrainer(TrainerUtils):
                 self.lr_scheduler.step()
                 self.optimizer.zero_grad(set_to_none=True)
 
-        return {
-            "action_dit_loss": action_loss.item(),
+        log_dict = {
+            "action_loss": action_loss.item(),
+            "action_dit_loss": action_dit_loss.item(),
         }
+        for key, value in output_dict.items():
+            if key.startswith("anchor_") and torch.is_tensor(value):
+                log_dict[key] = value.item()
+        return log_dict
 
     def _finalize_training(self):
         """training end processing"""

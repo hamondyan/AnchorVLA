@@ -28,6 +28,7 @@ IGNORE_INDEX = -100
 from InternVLA.model.framework.base_framework import baseframework
 from InternVLA.model.modules.vlm.QWen2_5 import get_qwen2_5_interface
 from InternVLA.model.modules.projector.QFormer import get_layerwise_qformer
+from InternVLA.model.modules.projector.ContactAnchorBridge import get_contact_anchor_bridge
 from InternVLA.model.modules.action_model.DiTActionHeader import get_action_model
 from InternVLA.model.modules.dino_model.dino import get_dino_model
 from InternVLA.model.framework.load_plan import CheckpointLoadPlan
@@ -68,6 +69,7 @@ class InternVLA_M1(baseframework):
             load_pretrained=not self.load_plan.skip_qwen_base,
         )
         self.layer_qformer = get_layerwise_qformer(config=self.config)
+        self.contact_anchor_bridge = get_contact_anchor_bridge(config=self.config)
         self.action_model = get_action_model(config=self.config)
         self.use_dino_cross_attn = getattr(self.config.framework.action_model, "use_dino_cross_attn", False)
         self.dino_encoder = get_dino_model(
@@ -105,6 +107,64 @@ class InternVLA_M1(baseframework):
             cat_conditions.append(layer_features)
         action_condition = self.layer_qformer(cat_conditions)
         return action_condition, None
+
+    def _build_state_tensor(self, examples: List[dict], device, dtype) -> torch.Tensor:
+        missing = [idx for idx, example in enumerate(examples) if "state" not in example]
+        if missing:
+            raise KeyError(f"Contact Anchor Bridge requires sample['state']; missing indices: {missing}")
+        states = torch.as_tensor(
+            np.asarray([example["state"] for example in examples]),
+            device=device,
+            dtype=dtype,
+        )
+        return states
+
+    def _build_anchor_targets(self, examples: List[dict], device) -> dict[str, torch.Tensor]:
+        missing = [idx for idx, example in enumerate(examples) if "anchor_targets" not in example]
+        if missing:
+            raise KeyError(f"Contact Anchor Bridge requires sample['anchor_targets']; missing indices: {missing}")
+        target_keys = [
+            "phase",
+            "distance_to_event",
+            "approach_direction",
+            "waypoint_delta",
+            "phase_valid_mask",
+            "distance_valid_mask",
+            "approach_valid_mask",
+            "waypoint_valid_mask",
+        ]
+        targets = {}
+        for key in target_keys:
+            values = [example["anchor_targets"][key] for example in examples]
+            tensor = torch.as_tensor(np.asarray(values), device=device)
+            targets[key] = tensor
+        return targets
+
+    def _apply_contact_anchor_bridge(
+        self,
+        action_condition: torch.Tensor,
+        examples: List[dict],
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        if self.contact_anchor_bridge is None:
+            return action_condition, {}
+        states = self._build_state_tensor(examples, device=action_condition.device, dtype=action_condition.dtype)
+        anchor_condition, anchor_predictions = self.contact_anchor_bridge(action_condition, states)
+        anchor_targets = self._build_anchor_targets(examples, device=action_condition.device)
+        anchor_losses = self.contact_anchor_bridge.loss(anchor_predictions, anchor_targets)
+        return anchor_condition, anchor_losses
+
+    def _apply_contact_anchor_bridge_for_inference(
+        self,
+        action_condition: torch.Tensor,
+        states,
+    ) -> torch.Tensor:
+        if self.contact_anchor_bridge is None:
+            return action_condition
+        if states is None:
+            raise KeyError("Contact Anchor Bridge inference requires `batch_states` or `states`.")
+        state_tensor = torch.as_tensor(np.asarray(states), device=action_condition.device, dtype=action_condition.dtype)
+        anchor_condition, _ = self.contact_anchor_bridge(action_condition, state_tensor)
+        return anchor_condition
 
     def forward(
         self,
@@ -156,6 +216,7 @@ class InternVLA_M1(baseframework):
             dino_features,
             batch_size=B,
         )
+        action_condition, anchor_loss_dict = self._apply_contact_anchor_bridge(action_condition, examples)
 
         # Step 4: Action Expert Forward and Loss
         # here is a tips to accelerate training speed, by repeating each sample for several times @ref to CogACT
@@ -188,7 +249,13 @@ class InternVLA_M1(baseframework):
         else:
             action_loss = self.action_model.loss(noise_pred, noise)
 
-        return {"action_loss": action_loss}
+        action_dit_loss = action_loss
+        if anchor_loss_dict:
+            action_loss = action_loss + anchor_loss_dict["anchor_loss"].to(dtype=action_loss.dtype)
+
+        output = {"action_loss": action_loss, "action_dit_loss": action_dit_loss.detach()}
+        output.update(anchor_loss_dict)
+        return output
 
     @torch.inference_mode()
     def predict_action(
@@ -252,6 +319,11 @@ class InternVLA_M1(baseframework):
                 qwenvl_outputs.hidden_states,
                 dino_features,
                 batch_size=B,
+            )
+            states = kwargs.get("batch_states", kwargs.get("states", None))
+            action_condition_feature = self._apply_contact_anchor_bridge_for_inference(
+                action_condition_feature,
+                states=states,
             )
 
             using_cfg = cfg_scale > 1.0

@@ -169,6 +169,7 @@ def eval_libero(args: Args) -> None:
                 obs_input = {
                     "images": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
                     "task_description": observation["instruction"][0],  
+                    "state": observation["observation.state"][0],
                     "step": step,
                 }
 
