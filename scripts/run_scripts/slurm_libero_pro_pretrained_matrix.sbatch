@@ -16,6 +16,7 @@ main_repo_root="${MAIN_REPO_ROOT:-/public/home/chenglongyan/workspace/AnchorVLA}
 internvla_python="${INTERNVLA_PYTHON:-/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1/bin/python}"
 libero_python="${LIBERO_PYTHON:-/public/home/chenglongyan/apps/miniconda3/envs/libero/bin/python}"
 libero_pro_home="${LIBERO_HOME:-/public/home/chenglongyan/workspace/LIBERO-PRO}"
+base_libero_home="${BASE_LIBERO_HOME:-/public/home/chenglongyan/workspace/LIBERO}"
 libero_pro_data="${LIBERO_PRO_DATA:-/public/home/chenglongyan/workspace/LIBERO-Pro-data}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
 save_videos="${SAVE_VIDEOS:-0}"
@@ -33,6 +34,7 @@ echo "start_time=$(date --iso-8601=seconds)"
 echo "repo_root=${repo_root}"
 echo "main_repo_root=${main_repo_root}"
 echo "libero_pro_home=${libero_pro_home}"
+echo "base_libero_home=${base_libero_home}"
 echo "libero_pro_data=${libero_pro_data}"
 echo "result_root=${result_root}"
 echo "num_trials_per_task=${num_trials_per_task}"
@@ -48,13 +50,18 @@ if [[ ! -x "${libero_python}" ]]; then
 fi
 
 clone_libero_pro() {
-  if [[ -d "${libero_pro_home}/.git" && -f "${libero_pro_home}/libero/libero/benchmark/__init__.py" ]]; then
+  if [[ -f "${libero_pro_home}/libero/libero/benchmark/__init__.py" ]]; then
     echo "Using existing LIBERO-PRO checkout: ${libero_pro_home}"
     return 0
   fi
   if [[ -e "${libero_pro_home}" ]]; then
     echo "Removing incomplete LIBERO-PRO checkout: ${libero_pro_home}"
     rm -rf "${libero_pro_home}"
+  fi
+  if [[ -f "${base_libero_home}/libero/libero/benchmark/__init__.py" ]]; then
+    echo "Creating LIBERO-PRO checkout from local base LIBERO: ${base_libero_home}"
+    cp -a "${base_libero_home}" "${libero_pro_home}"
+    return 0
   fi
   local attempt
   for attempt in 1 2 3 4; do
@@ -93,6 +100,14 @@ clone_libero_pro() {
 }
 
 clone_libero_pro
+
+echo "Updating LIBERO-PRO benchmark registry from official raw files"
+curl -fL --retry 4 --retry-delay 10 --connect-timeout 30 \
+  -o "${libero_pro_home}/libero/libero/benchmark/__init__.py" \
+  https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/libero/libero/benchmark/__init__.py
+curl -fL --retry 4 --retry-delay 10 --connect-timeout 30 \
+  -o "${libero_pro_home}/libero/libero/benchmark/libero_suite_task_map.py" \
+  https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/libero/libero/benchmark/libero_suite_task_map.py
 
 if [[ ! -d "${libero_pro_home}/libero/libero/bddl_files/libero_goal_lan" || ! -d "${libero_pro_home}/libero/libero/init_files/libero_goal_lan" ]]; then
   echo "Downloading LIBERO-Pro bddl_files/init_files into ${libero_pro_data}"
