@@ -114,6 +114,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 2026-05-22 AnchorVLA 下一步架构方向：把简单 Anchor Bridge 升级为 contact-query bridge，并比较三种注入方式：Anchor-Replace、Anchor-AdaLN、Anchor-CrossAttn；设计见 `docs/AnchorVLA-M1/anchor_injection_variants.md`。旧 smoke/probe 是 frozen 配置下的代码路径检查，正式对比需 no-freeze 重跑。
 - AnchorVLA 主线 Anchor Bridge 容量目标约为 DiT action expert 参数量的 40%；实现后必须打印/记录 `contact_anchor_bridge params / action_model params`，不要只按 YAML 猜测。
 - 2026-05-22 AnchorVLA 后续要接入 LIBERO-Pro 作为 `libero_anchor_4suite` 训练 checkpoint 的 eval-only 泛化测试；先不要把 LIBERO-Pro 混入训练集。接入时复用 policy server，确保 eval client 传入与训练一致的 robot state schema，并使用 checkpoint 对应 action unnormalization stats。
+- LIBERO-Pro eval-only 适配使用外部 `LIBERO_HOME` checkout；AnchorVLA 通过 `examples/LIBERO/suite_config.py` 和 `scripts/run_scripts/run_libero_pro_eval_matrix.sh` 管理 4 suite x 5 perturbation 评测矩阵。除非另行采集并转换 action trajectory demos，否则不要把 LIBERO-Pro 混入训练。
 - 用户已明确允许后续其他 agent 在新 worktree 中并行开发 AnchorVLA 模型结构或 LIBERO-Pro eval adapter；并行任务必须写入范围清晰，避免多个 agent 同时改同一批文件。
 - `.gitignore` 忽略 `scripts/*`；若要提交 `scripts/anchorvla/` 下的 Slurm/诊断脚本，需要 `git add -f`。
 - Slurm 顶层日志通过 `.gitignore` 的 `slurm-*.out` 和 `slurm-*.err` 忽略，不应提交。
