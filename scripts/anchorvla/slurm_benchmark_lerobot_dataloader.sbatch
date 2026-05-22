@@ -20,7 +20,7 @@ export PATH="${CONDA_PREFIX}/bin:${PATH}"
 export PYTHONUNBUFFERED="${PYTHONUNBUFFERED:-1}"
 export NO_ALBUMENTATIONS_UPDATE="${NO_ALBUMENTATIONS_UPDATE:-1}"
 
-CONFIG_YAML="${CONFIG_YAML:-InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml}"
+CONFIG_YAML="${CONFIG_YAML:-${CONFIG:-InternVLA/config/training/anchorvla_traj_libero_4suite.yaml}}"
 DATA_MIX="${DATA_MIX:-libero_anchor_4suite}"
 BATCH_SIZE="${BATCH_SIZE:-11}"
 NUM_WORKERS="${NUM_WORKERS:-8}"

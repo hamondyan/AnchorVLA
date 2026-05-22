@@ -23,7 +23,7 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 export WANDB_MODE="${WANDB_MODE:-disabled}"
 export NCCL_SOCKET_IFNAME="${NCCL_SOCKET_IFNAME:-bond0}"
 
-CONFIG_YAML="${CONFIG_YAML:-InternVLA/config/training/anchorvla_traj_libero_4suite.yaml}"
+CONFIG_YAML="${CONFIG_YAML:-${CONFIG:-InternVLA/config/training/anchorvla_traj_libero_4suite.yaml}}"
 RUN_ROOT_DIR="${RUN_ROOT_DIR:-./playground/Checkpoints}"
 RUN_ID="${RUN_ID:-anchorvla_traj_probe_${SLURM_JOB_ID:-manual}}"
 DATA_MIX="${DATA_MIX:-libero_goal}"
