@@ -101,13 +101,11 @@ clone_libero_pro() {
 
 clone_libero_pro
 
-echo "Updating LIBERO-PRO benchmark registry from official raw files"
-curl -fL --retry 4 --retry-delay 10 --connect-timeout 30 \
-  -o "${libero_pro_home}/libero/libero/benchmark/__init__.py" \
-  https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/libero/libero/benchmark/__init__.py
-curl -fL --retry 4 --retry-delay 10 --connect-timeout 30 \
-  -o "${libero_pro_home}/libero/libero/benchmark/libero_suite_task_map.py" \
-  https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/libero/libero/benchmark/libero_suite_task_map.py
+echo "Updating LIBERO-PRO benchmark registry from local pinned files"
+cp "${repo_root}/examples/LIBERO/libero_pro_benchmark/__init__.py" \
+  "${libero_pro_home}/libero/libero/benchmark/__init__.py"
+cp "${repo_root}/examples/LIBERO/libero_pro_benchmark/libero_suite_task_map.py" \
+  "${libero_pro_home}/libero/libero/benchmark/libero_suite_task_map.py"
 
 if [[ ! -d "${libero_pro_home}/libero/libero/bddl_files/libero_goal_lan" || ! -d "${libero_pro_home}/libero/libero/init_files/libero_goal_lan" ]]; then
   echo "Downloading LIBERO-Pro bddl_files/init_files into ${libero_pro_data}"
