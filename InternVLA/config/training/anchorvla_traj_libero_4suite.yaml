@@ -24,12 +24,16 @@ framework:
     grad_scale: 0.5
   contact_anchor_bridge:
     enabled: true
+    architecture: contact_query
+    injection_variant: replace
     hidden_dim: 768
     state_dim: 8
-    num_layers: 1
-    num_heads: 8
+    num_anchor_queries: 64
+    num_layers: 3
+    num_heads: 12
     mlp_ratio: 4.0
     dropout: 0.0
+    use_dino_cross_attn: false
     loss_weights:
       phase: 1.0
       distance: 1.0
@@ -45,6 +49,8 @@ framework:
     dino_cross_attn_start_layer: 0
     dino_cross_attn_end_layer: null
     cfg_null_dino: learnable_token
+    use_anchor_adaln: false
+    use_anchor_cross_attn: false
     action_dim: 7
     use_ema: false
     future_action_window_size: 7
