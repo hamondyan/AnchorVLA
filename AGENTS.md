@@ -118,3 +118,5 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - `.gitignore` 忽略 `scripts/*`；若要提交 `scripts/anchorvla/` 下的 Slurm/诊断脚本，需要 `git add -f`。
 - Slurm 顶层日志通过 `.gitignore` 的 `slurm-*.out` 和 `slurm-*.err` 忽略，不应提交。
 - 2026-05-22 AnchorVLA Bridge V2 使用 QFormer-token-only contact queries，并比较三个严格注入变体 `replace`、`adaln`、`cross_attn`；配置在 `InternVLA/config/training/anchorvla_traj_libero_4suite_*.yaml`，bridge/action 参数比例记录在 `docs/AnchorVLA-M1/implementation_notes.md`。
+- 2026-05-22 管理节点 `mgmtserver02` 只作为代码阅读、编辑、git、轻量静态检查环境；训练、eval、模型 smoke、dataloader benchmark 和真实验证都应提交到计算节点。Codex 在管理节点直接跑本地单测可能遇到 Python/NumPy/Torch 导入抖动，这不等价于计算节点训练环境坏；计算节点仍需以 job log 和 exit code 为准。
+- 2026-05-22 `playground/Pretrained_models/InternVLA-M1` 是 HuggingFace `Qwen2_5_VLForConditionalGeneration` 格式的 VLM-only base；`model.safetensors.index.json` 只有 `model.*` 和 `visual.*`，没有 `layer_qformer`、`action_model`、`dino_encoder` 或 `contact_anchor_bridge`。用它作为 `framework.qwenvl.base_vlm` 不会加载官方 DINO/action 分布。
