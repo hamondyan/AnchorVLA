@@ -48,7 +48,7 @@ if [[ ! -x "${libero_python}" ]]; then
 fi
 
 clone_libero_pro() {
-  if [[ -d "${libero_pro_home}/.git" ]]; then
+  if [[ -d "${libero_pro_home}/.git" && -f "${libero_pro_home}/libero/libero/benchmark/__init__.py" ]]; then
     echo "Using existing LIBERO-PRO checkout: ${libero_pro_home}"
     return 0
   fi
