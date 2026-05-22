@@ -47,12 +47,33 @@ if [[ ! -x "${libero_python}" ]]; then
   exit 1
 fi
 
-if [[ ! -d "${libero_pro_home}/.git" ]]; then
-  echo "Cloning LIBERO-PRO into ${libero_pro_home}"
-  git clone https://github.com/Zxy-MLlab/LIBERO-PRO.git "${libero_pro_home}"
-else
-  echo "Using existing LIBERO-PRO checkout: ${libero_pro_home}"
-fi
+clone_libero_pro() {
+  if [[ -d "${libero_pro_home}/.git" ]]; then
+    echo "Using existing LIBERO-PRO checkout: ${libero_pro_home}"
+    return 0
+  fi
+  if [[ -e "${libero_pro_home}" ]]; then
+    echo "Removing incomplete LIBERO-PRO checkout: ${libero_pro_home}"
+    rm -rf "${libero_pro_home}"
+  fi
+  local attempt
+  for attempt in 1 2 3 4; do
+    echo "Cloning LIBERO-PRO into ${libero_pro_home} (attempt ${attempt}/4)"
+    if GIT_TERMINAL_PROMPT=0 git \
+      -c http.version=HTTP/1.1 \
+      -c http.lowSpeedLimit=1000 \
+      -c http.lowSpeedTime=120 \
+      clone --depth 1 --filter=blob:none https://github.com/Zxy-MLlab/LIBERO-PRO.git "${libero_pro_home}"; then
+      return 0
+    fi
+    rm -rf "${libero_pro_home}"
+    sleep "$((attempt * 30))"
+  done
+  echo "Failed to clone LIBERO-PRO after 4 attempts" >&2
+  return 1
+}
+
+clone_libero_pro
 
 if [[ ! -d "${libero_pro_home}/libero/libero/bddl_files/libero_goal_lan" || ! -d "${libero_pro_home}/libero/libero/init_files/libero_goal_lan" ]]; then
   echo "Downloading LIBERO-Pro bddl_files/init_files into ${libero_pro_data}"
