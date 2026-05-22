@@ -42,3 +42,11 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - No DiT implementation change was needed; the existing `*_start_layer` and `*_interval` controls already express this schedule. The new behavior is guarded by a config-level unit test.
 - Local verification: `tests/model/test_phase2_dit_condition_injection.py::AnchorVLAConfigTest::test_cross_attn_variant_staggers_dino_and_anchor_cross_attention_layers` first failed against the old config, then passed after the config change.
 - Compute-node verification: job `79019` on `server31` ran a 1-step `libero_anchor_4suite` smoke for the staggered `cross_attn` config and exited `0:0`. Job `79015` on `server64` was cancelled after slow startup and is not counted as a code failure.
+
+## 2026-05-22 | Transformers 4.56 Probe for DINOv3
+
+- Checked the upgrade path from `transformers==4.52.3` to `4.56.0` on compute nodes without mutating the original `internvla-m1` environment. The successful probe used an overlay directory on `PYTHONPATH` containing only `transformers==4.56.0` and `tokenizers==0.22.2`; the original environment stayed at `numpy==1.26.4` and `pyarrow==14.0.1`.
+- A naive overlay/pip install that let dependencies float pulled in `numpy==2.2.6`, which broke `pyarrow` at dataloader time with `_ARRAY_API not found`. Do not upgrade transformers with unconstrained dependencies in this environment.
+- With the controlled overlay, Qwen2.5-VL import, local Qwen config load, local AutoProcessor load, DINOv3 ViT class import/config construction, and a 1-step AnchorVLA `replace` smoke all succeeded. Smoke job: `79043` on `server34`, exit `0:0`, `action_loss=2.9786`, `action_dit_loss=0.9768`, `anchor_loss=2.0018`.
+- Transformers 4.56 emits a Qwen processor warning: `Qwen2VLImageProcessor` is loaded as a fast processor by default and may produce slightly different outputs. To preserve old behavior, pass `use_fast=False` anywhere `AutoProcessor.from_pretrained(...)` constructs the Qwen processor.
+- DINOv3 HF remote config download was not tested because compute nodes cannot reach `huggingface.co`; local class availability was tested instead. Real DINOv3 pretrained loading still needs either pre-downloaded local HF weights or the PyTorch/local repo route.
