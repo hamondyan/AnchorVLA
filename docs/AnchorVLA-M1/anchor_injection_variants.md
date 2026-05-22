@@ -2,7 +2,7 @@
 title: "AnchorVLA-M1 Anchor Injection Variants"
 created: 2026-05-22
 updated: 2026-05-22
-status: "planned"
+status: "active"
 ---
 
 # Anchor Injection Variants
@@ -120,3 +120,17 @@ C: Anchor-CrossAttn
 ```
 
 All first-round comparisons should use the same data, no frozen Qwen/DINO modules, and the same training budget where possible.
+
+## Implemented Configs
+
+First V2 configs:
+
+```text
+InternVLA/config/training/anchorvla_traj_libero_4suite_replace.yaml
+InternVLA/config/training/anchorvla_traj_libero_4suite_adaln.yaml
+InternVLA/config/training/anchorvla_traj_libero_4suite_cross_attn.yaml
+```
+
+All three use QFormer tokens only as Bridge semantic input. `replace` sends anchor tokens as DiT `z`; `adaln` keeps QFormer prefix and sends pooled anchors as `anchor_adaln_context`; `cross_attn` keeps QFormer prefix and sends anchor tokens as `anchor_cross_attn_context`.
+
+The default `InternVLA/config/training/anchorvla_traj_libero_4suite.yaml` remains aligned with `replace`, but keeps `run_id: anchorvla_traj_libero_4suite` for existing scripts.

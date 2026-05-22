@@ -40,3 +40,55 @@ This file records implementation decisions, tradeoffs, and surprises that are no
 - 2026-05-22 | LIBERO-Pro should be integrated as an evaluation target for checkpoints trained on `libero_anchor_4suite`. Do not mix LIBERO-Pro into the first training mixture; use it to measure transfer / generalization after four-suite training.
 - 2026-05-22 | Future parallel agents may use new worktrees for disjoint AnchorVLA model design or LIBERO-Pro adapter work. Keep ownership boundaries explicit; avoid concurrent edits to the same model/action-head files.
 - 2026-05-22 | Main Anchor Bridge should target about 40% of action expert parameter count. This is a capacity target, not a guessed YAML value; measure and record actual parameter counts before formal training.
+- 2026-05-22 | Contact Anchor Bridge V2 uses QFormer tokens only as semantic input and shares one bridge across `replace`, `adaln`, and `cross_attn` variants. Bridge-side DINO cross-attention remains disabled for first formal comparison. The chosen 3-layer bridge is 39.4% of the replace action expert; AdaLN and cross-attention ratios are lower because those variants add parameters inside the action expert. Parameter-count JSON from `scripts/anchorvla/count_anchorvla_params.py` is recorded below.
+
+```json
+{
+  "action_model": {
+    "total": 100693255,
+    "trainable": 100693255
+  },
+  "bridge_to_action_total_ratio": 0.3937734558287941,
+  "bridge_to_action_trainable_ratio": 0.3937734558287941,
+  "config": "InternVLA/config/training/anchorvla_traj_libero_4suite_replace.yaml",
+  "contact_anchor_bridge": {
+    "total": 39650331,
+    "trainable": 39650331
+  },
+  "timm_backend": "parameter_count_stub"
+}
+```
+
+```json
+{
+  "action_model": {
+    "total": 143216647,
+    "trainable": 143216647
+  },
+  "bridge_to_action_total_ratio": 0.2768556018491342,
+  "bridge_to_action_trainable_ratio": 0.2768556018491342,
+  "config": "InternVLA/config/training/anchorvla_traj_libero_4suite_adaln.yaml",
+  "contact_anchor_bridge": {
+    "total": 39650331,
+    "trainable": 39650331
+  },
+  "timm_backend": "parameter_count_stub"
+}
+```
+
+```json
+{
+  "action_model": {
+    "total": 114868231,
+    "trainable": 114868231
+  },
+  "bridge_to_action_total_ratio": 0.3451810013510176,
+  "bridge_to_action_trainable_ratio": 0.3451810013510176,
+  "config": "InternVLA/config/training/anchorvla_traj_libero_4suite_cross_attn.yaml",
+  "contact_anchor_bridge": {
+    "total": 39650331,
+    "trainable": 39650331
+  },
+  "timm_backend": "parameter_count_stub"
+}
+```
