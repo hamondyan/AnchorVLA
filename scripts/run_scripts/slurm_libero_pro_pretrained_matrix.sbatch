@@ -69,7 +69,26 @@ clone_libero_pro() {
     rm -rf "${libero_pro_home}"
     sleep "$((attempt * 30))"
   done
-  echo "Failed to clone LIBERO-PRO after 4 attempts" >&2
+  echo "git clone failed after 4 attempts; falling back to GitHub archive download"
+  mkdir -p "${libero_pro_data}"
+  local archive_path="${libero_pro_data}/LIBERO-PRO-master.zip"
+  local extract_dir="${libero_pro_data}/LIBERO-PRO-archive-extract"
+  rm -rf "${archive_path}" "${extract_dir}" "${libero_pro_home}"
+  for attempt in 1 2 3 4; do
+    echo "Downloading LIBERO-PRO archive (attempt ${attempt}/4)"
+    if curl -fL --retry 3 --retry-delay 10 --connect-timeout 30 \
+      -o "${archive_path}" \
+      https://github.com/Zxy-MLlab/LIBERO-PRO/archive/refs/heads/master.zip; then
+      mkdir -p "${extract_dir}"
+      unzip -q "${archive_path}" -d "${extract_dir}"
+      mv "${extract_dir}/LIBERO-PRO-master" "${libero_pro_home}"
+      rm -rf "${extract_dir}"
+      return 0
+    fi
+    rm -rf "${archive_path}" "${extract_dir}" "${libero_pro_home}"
+    sleep "$((attempt * 30))"
+  done
+  echo "Failed to prepare LIBERO-PRO after git clone and archive fallback" >&2
   return 1
 }
 
