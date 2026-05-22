@@ -5,6 +5,7 @@ import types
 
 import torch
 from torch import nn
+import yaml
 
 
 try:
@@ -354,6 +355,38 @@ class AnchorInjectionTest(unittest.TestCase):
         expected_null_anchor = model.null_anchor_cross_attn.expand(2, 6, -1)
         torch.testing.assert_close(captured["anchor_cross_attn_context"][2:], expected_null_anchor)
         torch.testing.assert_close(out, torch.full_like(out, 2.75))
+
+
+class AnchorVLAConfigTest(unittest.TestCase):
+    def test_cross_attn_variant_staggers_dino_and_anchor_cross_attention_layers(self):
+        config_path = Path("InternVLA/config/training/anchorvla_traj_libero_4suite_cross_attn.yaml")
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        action_model_cfg = config["framework"]["action_model"]
+
+        self.assertTrue(action_model_cfg["use_dino_cross_attn"])
+        self.assertTrue(action_model_cfg["use_anchor_cross_attn"])
+        self.assertEqual(action_model_cfg["dino_cross_attn_interval"], 2)
+        self.assertEqual(action_model_cfg["anchor_cross_attn_interval"], 2)
+        self.assertEqual(action_model_cfg["dino_cross_attn_start_layer"], 0)
+        self.assertEqual(action_model_cfg["anchor_cross_attn_start_layer"], 1)
+
+        dino_layers = set(
+            range(
+                action_model_cfg["dino_cross_attn_start_layer"],
+                8,
+                action_model_cfg["dino_cross_attn_interval"],
+            )
+        )
+        anchor_layers = set(
+            range(
+                action_model_cfg["anchor_cross_attn_start_layer"],
+                8,
+                action_model_cfg["anchor_cross_attn_interval"],
+            )
+        )
+        self.assertEqual(dino_layers, {0, 2, 4, 6})
+        self.assertEqual(anchor_layers, {1, 3, 5, 7})
+        self.assertFalse(dino_layers & anchor_layers)
 
 
 class ActionModelWrapperTest(unittest.TestCase):

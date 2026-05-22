@@ -116,7 +116,9 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 2026-05-22 AnchorVLA 后续要接入 LIBERO-Pro 作为 `libero_anchor_4suite` 训练 checkpoint 的 eval-only 泛化测试；先不要把 LIBERO-Pro 混入训练集。接入时复用 policy server，确保 eval client 传入与训练一致的 robot state schema，并使用 checkpoint 对应 action unnormalization stats。
 - 用户已明确允许后续其他 agent 在新 worktree 中并行开发 AnchorVLA 模型结构或 LIBERO-Pro eval adapter；并行任务必须写入范围清晰，避免多个 agent 同时改同一批文件。
 - `.gitignore` 忽略 `scripts/*`；若要提交 `scripts/anchorvla/` 下的 Slurm/诊断脚本，需要 `git add -f`。
+- `.gitignore` 也忽略 `tests/`；若要提交测试文件改动，需要对具体测试文件使用 `git add -f`。
 - Slurm 顶层日志通过 `.gitignore` 的 `slurm-*.out` 和 `slurm-*.err` 忽略，不应提交。
 - 2026-05-22 AnchorVLA Bridge V2 使用 QFormer-token-only contact queries，并比较三个严格注入变体 `replace`、`adaln`、`cross_attn`；配置在 `InternVLA/config/training/anchorvla_traj_libero_4suite_*.yaml`，bridge/action 参数比例记录在 `docs/AnchorVLA-M1/implementation_notes.md`。
 - 2026-05-22 管理节点 `mgmtserver02` 只作为代码阅读、编辑、git、轻量静态检查环境；训练、eval、模型 smoke、dataloader benchmark 和真实验证都应提交到计算节点。Codex 在管理节点直接跑本地单测可能遇到 Python/NumPy/Torch 导入抖动，这不等价于计算节点训练环境坏；计算节点仍需以 job log 和 exit code 为准。
 - 2026-05-22 `playground/Pretrained_models/InternVLA-M1` 是 HuggingFace `Qwen2_5_VLForConditionalGeneration` 格式的 VLM-only base；`model.safetensors.index.json` 只有 `model.*` 和 `visual.*`，没有 `layer_qformer`、`action_model`、`dino_encoder` 或 `contact_anchor_bridge`。用它作为 `framework.qwenvl.base_vlm` 不会加载官方 DINO/action 分布。
+- 2026-05-22 AnchorVLA Bridge V2 `cross_attn` 正式配置使用错层 DiT context 注入：DINO cross-attn 在偶数层从 0 开始，Anchor cross-attn 在奇数层从 1 开始；旧 job `78973` 是同层双注入 smoke，新的错层 smoke 是 job `79019`。

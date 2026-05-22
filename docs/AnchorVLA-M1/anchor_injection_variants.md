@@ -108,7 +108,7 @@ QFormer tokens -> DiT prefix condition
 Anchor tokens  -> compact cross-attention context in DiT
 ```
 
-QFormer condition remains unchanged. Anchor tokens are injected through cross-attention, preferably in middle/later DiT layers. This tests whether contact anchors should be a compact external context rather than a replacement for QFormer tokens.
+QFormer condition remains unchanged. Anchor tokens are injected through cross-attention as a compact external context rather than replacing QFormer tokens. The first formal `cross_attn` config staggers direct DINO and Anchor cross-attention in DiT: DINO updates even layers starting at layer 0, while Anchor updates odd layers starting at layer 1. This avoids applying both context streams in the same residual block.
 
 ## Experimental Matrix
 
@@ -131,6 +131,6 @@ InternVLA/config/training/anchorvla_traj_libero_4suite_adaln.yaml
 InternVLA/config/training/anchorvla_traj_libero_4suite_cross_attn.yaml
 ```
 
-All three use QFormer tokens only as Bridge semantic input. `replace` sends anchor tokens as DiT `z`; `adaln` keeps QFormer prefix and sends pooled anchors as `anchor_adaln_context`; `cross_attn` keeps QFormer prefix and sends anchor tokens as `anchor_cross_attn_context`.
+All three use QFormer tokens only as Bridge semantic input. `replace` sends anchor tokens as DiT `z`; `adaln` keeps QFormer prefix and sends pooled anchors as `anchor_adaln_context`; `cross_attn` keeps QFormer prefix and sends anchor tokens as `anchor_cross_attn_context`. In `cross_attn`, direct DINO cross-attention remains enabled but is staggered against Anchor cross-attention rather than applied in the same DiT layers.
 
 The default `InternVLA/config/training/anchorvla_traj_libero_4suite.yaml` remains aligned with `replace`, but keeps `run_id: anchorvla_traj_libero_4suite` for existing scripts.

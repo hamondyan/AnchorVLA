@@ -34,3 +34,11 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - `model.safetensors.index.json` contains 824 tensors split only across `model.*` and `visual.*` prefixes; there are no `layer_qformer`, `action_model`, `dino_encoder`, `contact_anchor_bridge`, `projector`, `dit`, or `anchor` weights.
 - Current AnchorVLA configs pass this path through `framework.qwenvl.base_vlm`, so it initializes only the Qwen2.5-VL interface. QFormer, DINO encoder, DINO projection, Anchor Bridge, and action expert are constructed by the local InternVLA code and are not restored from that HF checkpoint unless a separate `trainer.pretrained_checkpoint` is configured.
 - Therefore, replacing DINOv2 with DINOv3 for first-round AnchorVLA training is not a mismatch against an official pretrained DINO/action expert in this base directory. The remaining risk is architectural/training comparability: DINOv3 changes dense token count and feature distribution relative to the current DINOv2 baseline, so it should still be treated as a controlled ablation rather than mixed into the only mainline experiment.
+
+## 2026-05-22 | CrossAttn Staggered Context Schedule
+
+- The first Bridge V2 `cross_attn` config applied DINO cross-attention and Anchor cross-attention in the same even-numbered DiT layers because both schedules used `start_layer: 0` and `interval: 2`.
+- The formal `anchorvla_traj_libero_4suite_cross_attn.yaml` now keeps DINO on even layers and moves Anchor cross-attention to odd layers with `anchor_cross_attn_start_layer: 1`.
+- No DiT implementation change was needed; the existing `*_start_layer` and `*_interval` controls already express this schedule. The new behavior is guarded by a config-level unit test.
+- Local verification: `tests/model/test_phase2_dit_condition_injection.py::AnchorVLAConfigTest::test_cross_attn_variant_staggers_dino_and_anchor_cross_attention_layers` first failed against the old config, then passed after the config change.
+- Compute-node verification: job `79019` on `server31` ran a 1-step `libero_anchor_4suite` smoke for the staggered `cross_attn` config and exited `0:0`. Job `79015` on `server64` was cancelled after slow startup and is not counted as a code failure.

@@ -53,7 +53,7 @@ framework:
     use_anchor_cross_attn: true
     anchor_cross_attn_interval: 2
     anchor_cross_attn_target: action_tokens
-    anchor_cross_attn_start_layer: 0
+    anchor_cross_attn_start_layer: 1
     anchor_cross_attn_end_layer: null
     action_dim: 7
     use_ema: false
