@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 
 LIBERO_PRO_BASE_SUITES: tuple[str, ...] = (
     "libero_goal",
@@ -48,3 +51,13 @@ def build_libero_pro_suite_matrix(
     perturbations: tuple[str, ...] = LIBERO_PRO_PERTURBATIONS,
 ) -> list[str]:
     return [f"{base_suite}_{perturbation}" for base_suite in base_suites for perturbation in perturbations]
+
+
+def ensure_suite_registered(task_suite_name: str, benchmark_dict: Mapping[str, Any]) -> str:
+    if task_suite_name in benchmark_dict:
+        return task_suite_name
+    available_suites = ", ".join(sorted(benchmark_dict))
+    raise ValueError(
+        f"Task suite is not registered in the active LIBERO checkout: {task_suite_name}. "
+        f"Available suites: {available_suites}"
+    )

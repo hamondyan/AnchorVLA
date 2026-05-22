@@ -18,6 +18,7 @@ from libero.libero.envs import OffScreenRenderEnv
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from examples.LIBERO.model2libero_interface import M1Inference
 from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary
+from examples.LIBERO.suite_config import ensure_suite_registered, get_suite_max_steps
 
 
 LIBERO_DUMMY_ACTION = [0.0] * 6 + [-1.0]
@@ -64,26 +65,16 @@ def eval_libero(args: Args) -> None:
 
     # Initialize LIBERO task suite
     benchmark_dict = benchmark.get_benchmark_dict()
-    task_suite = benchmark_dict[args.task_suite_name]()
+    task_suite_name = ensure_suite_registered(args.task_suite_name, benchmark_dict)
+    task_suite = benchmark_dict[task_suite_name]()
     num_tasks_in_suite = task_suite.n_tasks
-    logging.info(f"Task suite: {args.task_suite_name}")
+    logging.info(f"Task suite: {task_suite_name}")
 
     # args.video_out_path = f"{date_base}+{args.job_name}"
     
     pathlib.Path(args.video_out_path).mkdir(parents=True, exist_ok=True)
 
-    if args.task_suite_name == "libero_spatial":
-        max_steps = 220  # longest training demo has 193 steps
-    elif args.task_suite_name == "libero_object":
-        max_steps = 280  # longest training demo has 254 steps
-    elif args.task_suite_name == "libero_goal":
-        max_steps = 300  # longest training demo has 270 steps
-    elif args.task_suite_name == "libero_10":
-        max_steps = 520  # longest training demo has 505 steps
-    elif args.task_suite_name == "libero_90":
-        max_steps = 400  # longest training demo has 373 steps
-    else:
-        raise ValueError(f"Unknown task suite: {args.task_suite_name}")
+    max_steps = get_suite_max_steps(task_suite_name)
 
     model = M1Inference(
         policy_ckpt_path=args.pretrained_path, # to get unnormalization stats
