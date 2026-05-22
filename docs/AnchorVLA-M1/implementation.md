@@ -1,0 +1,18 @@
+---
+title: "AnchorVLA-M1 Implementation Log"
+created: 2026-05-22
+updated: 2026-05-22
+status: "active"
+---
+
+# AnchorVLA-M1 Implementation Log
+
+This file records decisions, forced changes, tradeoffs, and operational details that arise while executing the AnchorVLA-traj implementation plan and are not fully specified in the design docs.
+
+## 2026-05-22 | Bridge V2 Inline Execution
+
+- Execution mode is inline in the current `anchorvla-trajectory-targets` branch. No new worktree is created because the project instruction forbids opening worktrees without explicit permission and the user requested inline execution.
+- The plan expects `pytest`, but the current default `python3` has no torch/pytest. The `internvla-m1` environment is currently not reliable for local unit tests: `pytest` import fails on missing `pygments.lexers.diff`, and `torch` import fails on missing `torch._functorch.autograd_function` or Python `encodings` in separate attempts.
+- The `libero` environment can import torch and pytest, but it lacks `timm`, so tests that import DiT currently fail at collection. Bridge-only tests can use `libero` because they do not import DiT/timm.
+- A deep `find` under `/public/home/chenglongyan/apps/miniconda3/envs` triggered EPC small-file blocking. Do not repeat broad environment scans on the management node; use explicit known paths or compute nodes.
+- Two plan details need implementation-time correction: M1 shell tests must initialize `torch.nn.Module` before assigning fake module attributes, and anchor cross-attention should expose anchor-specific error messages instead of reusing DINO-specific `dino_context` wording.
