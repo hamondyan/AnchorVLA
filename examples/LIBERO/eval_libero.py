@@ -9,7 +9,6 @@ from pathlib import Path
 import requests
 import time
 
-import imageio
 import numpy as np
 import tqdm
 import tyro
@@ -19,6 +18,7 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from examples.LIBERO.model2libero_interface import M1Inference
 from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary
 from examples.LIBERO.suite_config import ensure_suite_registered, get_suite_max_steps
+from examples.LIBERO.video_utils import maybe_record_replay_image, save_replay_video
 
 
 LIBERO_DUMMY_ACTION = [0.0] * 6 + [-1.0]
@@ -55,6 +55,8 @@ class Args:
     post_process_action: bool = True
 
     job_name: str = "test"
+
+    save_videos: bool = True
 
 
 def eval_libero(args: Args) -> None:
@@ -134,8 +136,7 @@ def eval_libero(args: Args) -> None:
                     obs["robot0_eye_in_hand_image"][::-1, ::-1]
                 )
 
-                # Save preprocessed image for replay video
-                replay_images.append(img)
+                maybe_record_replay_image(replay_images, img, args.save_videos)
 
                 state = np.concatenate(
                     (
@@ -209,11 +210,11 @@ def eval_libero(args: Args) -> None:
             # Save a replay video of the episode
             suffix = "success" if done else "failure"
             task_segment = task_description.replace(" ", "_")
-            imageio.mimwrite(
-                pathlib.Path(args.video_out_path)
+            save_replay_video(
+                enabled=args.save_videos,
+                output_path=pathlib.Path(args.video_out_path)
                 / f"rollout_{task_segment}_episode{episode_idx}_{suffix}.mp4",
-                [np.asarray(x) for x in replay_images],
-                fps=10,
+                replay_images=replay_images,
             )
             
             full_actions = np.stack(full_actions)

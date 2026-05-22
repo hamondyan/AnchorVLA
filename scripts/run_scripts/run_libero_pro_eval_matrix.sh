@@ -13,6 +13,7 @@ ckpt_path="${CKPT_PATH:?Set CKPT_PATH to the policy checkpoint .pt file}"
 gpu_id="${GPU_ID:-0}"
 port="${PORT:-13000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
+save_videos="${SAVE_VIDEOS:-0}"
 eval_run_id="${EVAL_RUN_ID:-libero_pro_eval_$(date +%Y%m%d_%H%M%S)}"
 result_root="${RESULT_ROOT:-results/libero_pro/${eval_run_id}}"
 log_root="${LOG_ROOT:-${result_root}/logs}"
@@ -55,6 +56,7 @@ fi
   echo "gpu_id=${gpu_id}"
   echo "port=${port}"
   echo "num_trials_per_task=${num_trials_per_task}"
+  echo "save_videos=${save_videos}"
   echo "suites=${suites[*]}"
 } | tee "${result_root}/manifest.txt"
 
@@ -133,6 +135,10 @@ for suite in "${suites[@]}"; do
   fi
   out_dir="${result_root}/${suite}"
   client_log="${log_root}/${suite}_client.log"
+  video_arg="--args.no-save-videos"
+  if [[ "${save_videos}" == "1" ]]; then
+    video_arg="--args.save-videos"
+  fi
   mkdir -p "${out_dir}"
   echo "[$(date --iso-8601=seconds)] suite=${suite} out_dir=${out_dir}" | tee -a "${result_root}/manifest.txt"
   CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero.py \
@@ -141,6 +147,7 @@ for suite in "${suites[@]}"; do
     --args.port "${port}" \
     --args.task-suite-name "${suite}" \
     --args.num-trials-per-task "${num_trials_per_task}" \
+    "${video_arg}" \
     --args.video-out-path "${out_dir}" \
     >"${client_log}" 2>&1
 done
