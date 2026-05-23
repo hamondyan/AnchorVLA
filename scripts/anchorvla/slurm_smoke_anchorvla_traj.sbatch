@@ -54,6 +54,7 @@ GRADIENT_ACCUMULATION_STEPS="${GRADIENT_ACCUMULATION_STEPS}" \
 MAX_TRAIN_STEPS="${MAX_TRAIN_STEPS}" \
 SAVE_INTERVAL="${SAVE_INTERVAL}" \
 bash scripts/run_scripts/run_libero_train.sh \
-  --trainer.logging_frequency 1
+  --trainer.logging_frequency 1 \
+  "$@"
 
 echo "end_time=$(date --iso-8601=seconds)"

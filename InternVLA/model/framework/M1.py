@@ -73,8 +73,11 @@ class InternVLA_M1(baseframework):
         self.action_model = get_action_model(config=self.config)
         self.use_dino_cross_attn = getattr(self.config.framework.action_model, "use_dino_cross_attn", False)
         self.dino_encoder = get_dino_model(
+            dino_version=getattr(self.config.framework.dino, "dino_version", "dinov2"),
             backone_name=getattr(self.config.framework.dino, "dino_backbone", "dinov2_vits14"),
-            load_pretrained=not self.load_plan.skip_dino_base,
+            image_size=getattr(self.config.framework.dino, "image_size", None),
+            load_pretrained=getattr(self.config.framework.dino, "load_pretrained", True)
+            and not self.load_plan.skip_dino_base,
         )
         self.dino_pro = nn.Linear(
             in_features=self.dino_encoder.num_channels,
