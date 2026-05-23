@@ -62,6 +62,7 @@ LEARNING_RATE="${LEARNING_RATE}" \
 bash scripts/run_scripts/run_libero_train.sh \
   --trainer.eval_interval "${EVAL_INTERVAL}" \
   --trainer.num_warmup_steps 0 \
-  --trainer.logging_frequency "${LOGGING_FREQUENCY}"
+  --trainer.logging_frequency "${LOGGING_FREQUENCY}" \
+  "$@"
 
 echo "end_time=$(date --iso-8601=seconds)"

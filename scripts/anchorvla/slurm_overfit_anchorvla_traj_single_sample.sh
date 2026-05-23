@@ -69,6 +69,7 @@ bash scripts/run_scripts/run_libero_train.sh \
   --trainer.logging_frequency "${LOGGING_FREQUENCY}" \
   --datasets.vla_data.debug_fixed_sample.enabled true \
   --datasets.vla_data.debug_fixed_sample.dataset_index "${OVERFIT_DATASET_INDEX}" \
-  --datasets.vla_data.debug_fixed_sample.step_index "${OVERFIT_STEP_INDEX}"
+  --datasets.vla_data.debug_fixed_sample.step_index "${OVERFIT_STEP_INDEX}" \
+  "$@"
 
 echo "end_time=$(date --iso-8601=seconds)"

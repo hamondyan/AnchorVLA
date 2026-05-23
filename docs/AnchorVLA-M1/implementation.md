@@ -1,7 +1,7 @@
 ---
 title: "AnchorVLA-M1 Implementation Log"
 created: 2026-05-22
-updated: 2026-05-23
+updated: 2026-05-24
 status: "active"
 ---
 
@@ -72,3 +72,16 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - Added `InternVLA/config/training/anchorvla_traj_libero_4suite_replace_dinov3.yaml` as a controlled backbone ablation. The main AnchorVLA configs stay on DINOv2.
 - Local tests use fake DINOv2/DINOv3 bodies so they do not require network access or real DINOv3 pretrained weights. A compute-node smoke is still required to validate the real upgraded `internvla-m1` environment and training path.
 - Compute-node verification: job `80105` on `server46` ran `anchorvla_traj_libero_4suite_replace_dinov3.yaml` with `--framework.dino.load_pretrained false`, completed with Slurm exit `0:0`, logged `action_loss=2.4758`, `action_dit_loss=0.9409`, `anchor_loss=1.5349`, and saved `playground/Checkpoints/anchorvla_traj_replace_dinov3_smoke_80064/final_model`. This verifies the no-weight DINOv3 structure path, not real DINOv3 pretrained loading.
+
+## 2026-05-24 | Real DINOv3 Pretrained Weight Verification
+
+- Compute nodes cannot currently reach `huggingface.co` or `hf-mirror.com` for DINOv3 downloads, but they can reach ModelScope. The real ViT-L/16 DINOv3 weights were downloaded from ModelScope raw file endpoints instead of installing a new `modelscope` Python dependency.
+- Added `scripts/anchorvla/slurm_download_dinov3_vitl16.sbatch` to download `facebook/dinov3-vitl16-pretrain-lvd1689m` into `playground/Pretrained_models/dinov3-vitl16-pretrain-lvd1689m`, verify SHA256, and run a CUDA wrapper shape check.
+- Verified files:
+  - `config.json`: `135ecd23e34a70b6fbed8b083fdecb319b7e3a54e3d849258bbe4ddcf1783bb5`
+  - `model.safetensors`: `dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179`
+- Download and wrapper verification job `80129` on `server14` exited `0:0`. The wrapper loaded pretrained weights with `load_pretrained=true`, reported `image_size=256`, `patch_size=16`, `num_patch_tokens=256`, `num_channels=1024`, `zero_param_count=0`, and produced output shape `(2, 256, 1024)`.
+- Real-weight 1-step training smoke job `80133` on `server02` exited `0:0` using `anchorvla_traj_libero_4suite_replace_dinov3.yaml` plus the local DINOv3 directory override. It loaded the DINO encoder in bf16, ran forward/loss/backward/save, and logged `action_loss=3.3754`, `action_dit_loss=0.9768`, `anchor_loss=2.3986`.
+- Real-weight fixed-sample overfit job `80145` on `server14` exited `0:0` for 50 steps on `libero_goal`. `anchor_loss` decreased from step10 `0.0551` to step50 `4.33e-4`; `action_loss` decreased from step10 `1.1645` to step50 `0.8374`.
+- Real-weight 4-suite random probe job `80150` on `server14` exited `0:0` for 20 steps on `libero_anchor_4suite`. This verifies mixed-suite dataloader, state/anchor target return, pretrained DINOv3, QFormer/Anchor/DiT forward, backward, and final checkpoint save in one path. Step20 loss is not a convergence signal because the probe uses random samples and only 20 steps.
+- `slurm_overfit_anchorvla_traj_single_sample.sh` and `slurm_probe_anchorvla_traj_loss.sh` now forward extra CLI overrides to `run_libero_train.sh`, matching the smoke script. This was needed to run real DINOv3 weights without editing the YAML default backbone alias.
