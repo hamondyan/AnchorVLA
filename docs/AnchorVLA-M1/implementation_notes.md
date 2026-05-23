@@ -1,7 +1,7 @@
 ---
 title: "AnchorVLA-M1 Implementation Notes"
 created: 2026-05-21
-updated: 2026-05-22
+updated: 2026-05-23
 status: "active"
 ---
 
@@ -99,3 +99,4 @@ This file records implementation decisions, tradeoffs, and surprises that are no
 - 2026-05-22 | Fixed-sample overfit passed for all three Bridge V2 variants. Replace job `78976` went from step10 `action_dit_loss=1.1161`, `anchor_loss=0.1116` to step300 `action_dit_loss=0.1440`, `anchor_loss=5.38e-6`. AdaLN short job `78980` went from step10 `action_dit_loss=1.0911`, `anchor_loss=0.1002` to step150 `action_dit_loss=0.0933`, `anchor_loss=9.74e-5`. CrossAttn short job `78981` went from step10 `action_dit_loss=1.1261`, `anchor_loss=0.2042` to step150 `action_dit_loss=0.4046`, `anchor_loss=4.37e-5`.
 - 2026-05-22 | Replace 4-suite training probe job `78987` on `server34` completed with `DATA_MIX=libero_anchor_4suite`, batch size `1`, `50` steps, and final save. It verified mixed-suite sampling, state/anchor target loading, forward/backward, and logging for the V2 bridge. Step10 logged `action_loss=1.4177`, `action_dit_loss=1.1189`, `anchor_loss=0.2988`; step50 logged `action_loss=1.2473`, `action_dit_loss=0.9714`, `anchor_loss=0.2759`, with all anchor valid counts `1.0` for the logged steps.
 - 2026-05-22 | Dataloader benchmark job `78988` on `server30` completed for `libero_anchor_4suite`, batch size `11`, `8` workers, `100` measured batches. Baseline runs were `263.17` and `265.13` samples/s. `return_state + return_anchor_targets` runs were `263.44` and `258.28` samples/s. The measured anchor-target path is within run-to-run noise of baseline on this node; no dataloader-speed regression is visible in this check.
+- 2026-05-23 | `internvla-m1` now uses `transformers==4.56.0` and `tokenizers==0.22.2`; backup env is `/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1-backup` with the old 4.52.3/0.21.4 stack. Upgrade job `79941` completed on `server63` with exit `0:0`; dependency diff changed only Transformers and Tokenizers, while `numpy==1.26.4` and `pyarrow==14.0.1` stayed fixed. Qwen `AutoProcessor` calls in model/VLM dataloader now pass `use_fast=False`. A stale incomplete `transformers-4.52.3.dist-info` from the first failed upgrade attempt had to be removed after validating complete 4.56 metadata; otherwise Accelerate saw `metadata.version("transformers") == None`.

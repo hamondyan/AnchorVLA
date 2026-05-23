@@ -562,6 +562,7 @@ def make_vlm_dataloader(cfg):
     data_args = cfg.datasets.vlm_data
     image_processor = AutoProcessor.from_pretrained(
         cfg.framework.qwenvl.base_vlm,
+        use_fast=False,
     ).image_processor
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(
@@ -607,6 +608,7 @@ if __name__ == "__main__":
     data_args = cfg.datasets.vlm_data
     image_processor = AutoProcessor.from_pretrained(
         cfg.framework.qwenvl.base_vlm,
+        use_fast=False,
     ).image_processor
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(

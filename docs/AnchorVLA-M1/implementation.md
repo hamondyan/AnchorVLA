@@ -1,7 +1,7 @@
 ---
 title: "AnchorVLA-M1 Implementation Log"
 created: 2026-05-22
-updated: 2026-05-22
+updated: 2026-05-23
 status: "active"
 ---
 
@@ -50,3 +50,12 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - With the controlled overlay, Qwen2.5-VL import, local Qwen config load, local AutoProcessor load, DINOv3 ViT class import/config construction, and a 1-step AnchorVLA `replace` smoke all succeeded. Smoke job: `79043` on `server34`, exit `0:0`, `action_loss=2.9786`, `action_dit_loss=0.9768`, `anchor_loss=2.0018`.
 - Transformers 4.56 emits a Qwen processor warning: `Qwen2VLImageProcessor` is loaded as a fast processor by default and may produce slightly different outputs. To preserve old behavior, pass `use_fast=False` anywhere `AutoProcessor.from_pretrained(...)` constructs the Qwen processor.
 - DINOv3 HF remote config download was not tested because compute nodes cannot reach `huggingface.co`; local class availability was tested instead. Real DINOv3 pretrained loading still needs either pre-downloaded local HF weights or the PyTorch/local repo route.
+
+## 2026-05-23 | InternVLA-M1 Env Upgrade
+
+- Cloned `/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1` to `/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1-backup` on compute node `server34` before mutating the original environment. The backup verifies as `transformers==4.52.3`, `tokenizers==0.21.4`, `numpy==1.26.4`, and `pyarrow==14.0.1`.
+- Upgraded the original `internvla-m1` environment with a constrained command: `pip install --upgrade --force-reinstall --no-deps transformers==4.56.0 tokenizers==0.22.2`. The final environment verifies as `transformers==4.56.0`, `tokenizers==0.22.2`, `numpy==1.26.4`, and `pyarrow==14.0.1`.
+- The first upgrade job `79826` exposed a real packaging issue: pip left a stale `transformers-4.52.3.dist-info` directory with no `METADATA`. Python imported Transformers 4.56 correctly, but `importlib.metadata.version("transformers")` returned `None`, causing Accelerate/DeepSpeed launch to fail before model construction. The recovery script removes only incomplete stale Transformers dist-info directories after verifying the complete 4.56 metadata exists.
+- Dependency diff for the successful job `79941` changed only `transformers` and `tokenizers`; `pyarrow` did not change. This satisfies the intended allowlist (`transformers`, `tokenizers`, optionally `pyarrow`), while keeping the ABI-sensitive `numpy/pyarrow` pair unchanged.
+- Qwen processor construction now passes `use_fast=False` in the Qwen interface and VLM dataloader paths, preserving the pre-4.56 image processor behavior. This does not apply to the separate `physical-intelligence/fast` tokenizer calls in training scripts.
+- Compute-node verification: job `79941` on `server63` completed with Slurm exit `0:0`. It loaded Qwen2.5-VL, built DINOv3 ViT config/class, verified `metadata.version("transformers") == "4.56.0"`, and ran a 1-step AnchorVLA `replace` smoke. The smoke logged `action_loss=3.8571`, `action_dit_loss=0.9768`, `anchor_loss=2.8803`, all anchor valid counts `1.0`, and saved `playground/Checkpoints/transformers456_env_upgrade_smoke_79941/final_model`.
