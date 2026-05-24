@@ -130,3 +130,4 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 2026-05-24 AnchorVLA V2 replace 双卡 ZeRO-2 global batch 36 显存采样 job `80897` 在 `server63` 通过，`nvidia-smi` 1s 采样峰值为 GPU0 `100249MiB/143771MiB`、GPU1 `100261MiB/143771MiB`；每张 H200 约 100.3GiB，占 69.7%，剩余约 43GiB。
 - 2026-05-24 AnchorVLA V2 replace 双卡 ZeRO-2 每卡 batch 36 / global batch 72 probe job `80909` 在 `server63` 通过 3 steps，峰值 GPU0 `142057MiB/143771MiB`、GPU1 `142067MiB/143771MiB`；每卡只剩约 1.7GiB，不建议作为正式训练默认，除非进一步降低显存或接受节点差异/OOM 风险。
 - 2026-05-24 AnchorVLA 正式消融预设：`contact_anchor_bridge.anchor_loss_weight=0.5`，`gradient_accumulation_steps=1`；4 卡每卡 batch 32 时 global batch 为 128，学习率先保持 `2.5e-5`。训练 job 不应依赖运行时在线 HF 下载；可使用预填 HF cache 或显式本地权重目录。
+- 2026-05-24 AnchorVLA 四个正式消融的 4 卡 batch32 smoke 已通过：job `81107` replace、`81108` adaln、`81109` cross_attn、`81110` replace_dinov3 均 `0:0`，日志确认 total batch 128、3 个 optimizer steps 和 `anchor_weighted_loss`。正式多实验提交不要固定导出 `CUDA_VISIBLE_DEVICES`，让 Slurm 分配 GPU；需要一实验一节点时使用 `--exclusive`。

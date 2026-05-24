@@ -93,3 +93,15 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - Updated AnchorVLA four-suite configs to `trainer.gradient_accumulation_steps: 1`. With the planned 4 GPUs and `PER_DEVICE_BATCH_SIZE=32`, the effective global batch is `4 * 32 * 1 = 128`.
 - Learning rate remains unchanged at `2.5e-5`; batch-size and architecture ablations should not be mixed with LR scaling in the first comparison.
 - Runtime online HF downloads should not be part of formal Slurm jobs. A pre-populated HF cache or an explicit local weight directory is fine; the operational rule is to avoid live network dependency during training. DINOv3 ViT-L/16 is already available locally at `playground/Pretrained_models/dinov3-vitl16-pretrain-lvd1689m`.
+
+## 2026-05-24 | 4-GPU Batch-32 Smoke Before Formal Ablations
+
+- Submitted four short smoke jobs with 4 GPUs, `PER_DEVICE_BATCH_SIZE=32`, `GRADIENT_ACCUMULATION_STEPS=1`, ZeRO-2 bf16, `MAX_TRAIN_STEPS=3`, and `DATA_MIX=libero_anchor_4suite`.
+- Jobs `81107` replace, `81108` adaln, `81109` cross_attn, and `81110` replace_dinov3 all completed with Slurm exit `0:0`. Logs showed `Total batch size = 128`, three logged optimizer steps, final checkpoint save, and `anchor_loss_weight: 0.5`.
+- Final step metrics:
+  - replace: `action_loss=1.9736`, `action_dit_loss=1.0182`, `anchor_loss=1.9108`, `anchor_weighted_loss=0.9554`
+  - adaln: `action_loss=1.7568`, `action_dit_loss=1.0182`, `anchor_loss=1.4772`, `anchor_weighted_loss=0.7386`
+  - cross_attn: `action_loss=1.9039`, `action_dit_loss=1.0182`, `anchor_loss=1.7714`, `anchor_weighted_loss=0.8857`
+  - replace_dinov3: `action_loss=2.0452`, `action_dit_loss=1.0182`, `anchor_loss=2.0540`, `anchor_weighted_loss=1.0270`
+- The first submission attempt, jobs `81103`-`81106`, was cancelled because `CUDA_VISIBLE_DEVICES=0,1,2,3` was manually exported and two jobs landed on the same node. Later submissions avoid overriding Slurm GPU allocation; formal jobs should also use `--exclusive` to satisfy the four-node requirement.
+- Added `scripts/anchorvla/slurm_anchorvla_4gpu_train.sbatch` for formal ablations. It keeps the formal defaults explicit: ZeRO-2 bf16, batch size 32, grad accumulation 1, 100k steps, save every 10k steps, eval disabled during training, and optional extra CLI overrides for DINOv3 local weights.
