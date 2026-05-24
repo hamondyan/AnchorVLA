@@ -106,3 +106,18 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - The first submission attempt, jobs `81103`-`81106`, was cancelled because `CUDA_VISIBLE_DEVICES=0,1,2,3` was manually exported and two jobs landed on the same node. Later submissions avoid overriding Slurm GPU allocation; formal jobs should also use `--exclusive` to satisfy the four-node requirement.
 - Added `scripts/anchorvla/slurm_anchorvla_4gpu_train.sbatch` for formal ablations. It keeps the formal defaults explicit: ZeRO-2 bf16, batch size 32, grad accumulation 1, 100k steps, save every 10k steps, eval disabled during training, and optional extra CLI overrides for DINOv3 local weights.
 - The first formal submission attempt, jobs `81168`-`81171`, was cancelled immediately after logs showed `--exclusive` exposed all 8 GPUs on the node and `run_libero_train.sh` therefore launched 8 processes. The formal launcher now sets `CUDA_VISIBLE_DEVICES=0,1,2,3` internally, preserving one experiment per exclusive node while keeping the intended 4-process/global-batch-128 training contract.
+
+## 2026-05-24 | Packed Two-Experiments-Per-Node Formal Ablations
+
+- Reworked the formal launch strategy after deciding not to leave half of each 8-GPU H200 node idle. Final packing uses two 4-GPU Slurm jobs per node, without `--exclusive`.
+- Important Slurm behavior on this cluster:
+  - When two `--gres=gpu:4` jobs share one 8-GPU node, each job sees `CUDA_VISIBLE_DEVICES=0,1,2,3` inside its own cgroup, but those logical IDs map to different physical PCI bus IDs.
+  - Therefore, do not manually pass `TRAIN_CUDA_VISIBLE_DEVICES=4,5,6,7` inside a 4-GPU Slurm job. That can point outside the job's cgroup and make DeepSpeed fall back to CPU.
+  - Also do not put comma-separated GPU lists directly in `sbatch --export=...`; Slurm parses commas as export-field separators and truncates values such as `0,1,2,3`.
+- The formal launcher now only overrides `CUDA_VISIBLE_DEVICES` when `TRAIN_CUDA_VISIBLE_DEVICES` is explicitly set; otherwise it requires Slurm to provide `CUDA_VISIBLE_DEVICES`. A short two-job probe on `server33` (`81216`, `81217`) confirmed that cgroup logical IDs were both `0,1,2,3` while physical bus IDs were split across the lower and upper four H200s.
+- Final packed formal jobs:
+  - `81220` replace on `server33`
+  - `81221` adaln on `server33`
+  - `81222` cross_attn on `server26`
+  - `81223` replace_dinov3 on `server26`
+- Each job requests 4 GPUs, 48 CPUs, and 220G memory. Logs confirmed `--num_processes 4`, `Total batch size = 128`, and step-10 logging with `anchor_weighted_loss` for all four jobs.
