@@ -144,6 +144,33 @@ class InternVLA_M1(baseframework):
             targets[key] = tensor
         return targets
 
+    def _get_anchor_loss_weight(self) -> float:
+        framework_cfg = getattr(self.config, "framework", None)
+        bridge_cfg = getattr(framework_cfg, "contact_anchor_bridge", None)
+        weight = float(getattr(bridge_cfg, "anchor_loss_weight", 1.0)) if bridge_cfg is not None else 1.0
+        if weight < 0.0:
+            raise ValueError(f"contact_anchor_bridge.anchor_loss_weight must be >= 0, got {weight}")
+        return weight
+
+    def _combine_action_and_anchor_losses(
+        self,
+        action_loss: torch.Tensor,
+        anchor_loss_dict: dict[str, torch.Tensor],
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        if not anchor_loss_dict:
+            return action_loss, anchor_loss_dict
+        anchor_loss_weight = self._get_anchor_loss_weight()
+        weighted_anchor_loss = anchor_loss_dict["anchor_loss"].to(dtype=action_loss.dtype) * anchor_loss_weight
+        weighted_anchor_loss = weighted_anchor_loss.to(device=action_loss.device)
+        metric_dict = dict(anchor_loss_dict)
+        metric_dict["anchor_weighted_loss"] = weighted_anchor_loss.detach()
+        metric_dict["anchor_loss_weight"] = torch.as_tensor(
+            anchor_loss_weight,
+            device=action_loss.device,
+            dtype=action_loss.dtype,
+        )
+        return action_loss + weighted_anchor_loss, metric_dict
+
     def _validate_contact_anchor_bridge_variant(self) -> None:
         if self.contact_anchor_bridge is None:
             return
@@ -317,8 +344,7 @@ class InternVLA_M1(baseframework):
             action_loss = self.action_model.loss(noise_pred, noise)
 
         action_dit_loss = action_loss
-        if anchor_loss_dict:
-            action_loss = action_loss + anchor_loss_dict["anchor_loss"].to(dtype=action_loss.dtype)
+        action_loss, anchor_loss_dict = self._combine_action_and_anchor_losses(action_loss, anchor_loss_dict)
 
         output = {"action_loss": action_loss, "action_dit_loss": action_dit_loss.detach()}
         output.update(anchor_loss_dict)

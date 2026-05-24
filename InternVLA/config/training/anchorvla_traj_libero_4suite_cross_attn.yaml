@@ -34,6 +34,7 @@ framework:
     mlp_ratio: 4.0
     dropout: 0.0
     use_dino_cross_attn: false
+    anchor_loss_weight: 0.5
     loss_weights:
       phase: 1.0
       distance: 1.0
@@ -120,7 +121,7 @@ trainer:
   weight_decay: 0.0
   logging_frequency: 10
   gradient_clipping: 1.0
-  gradient_accumulation_steps: 2
+  gradient_accumulation_steps: 1
   mixed_precision: bf16
   diffusion_loss_dtype: fp32
   repeated_diffusion_steps: 8

@@ -85,3 +85,11 @@ This file records decisions, forced changes, tradeoffs, and operational details 
 - Real-weight fixed-sample overfit job `80145` on `server14` exited `0:0` for 50 steps on `libero_goal`. `anchor_loss` decreased from step10 `0.0551` to step50 `4.33e-4`; `action_loss` decreased from step10 `1.1645` to step50 `0.8374`.
 - Real-weight 4-suite random probe job `80150` on `server14` exited `0:0` for 20 steps on `libero_anchor_4suite`. This verifies mixed-suite dataloader, state/anchor target return, pretrained DINOv3, QFormer/Anchor/DiT forward, backward, and final checkpoint save in one path. Step20 loss is not a convergence signal because the probe uses random samples and only 20 steps.
 - `slurm_overfit_anchorvla_traj_single_sample.sh` and `slurm_probe_anchorvla_traj_loss.sh` now forward extra CLI overrides to `run_libero_train.sh`, matching the smoke script. This was needed to run real DINOv3 weights without editing the YAML default backbone alias.
+
+## 2026-05-24 | Formal Ablation Loss/Batch Prep
+
+- Added `framework.contact_anchor_bridge.anchor_loss_weight`. It scales only the auxiliary Anchor loss when adding it into the training objective: `action_loss = action_dit_loss + anchor_loss_weight * anchor_loss`. The logged `anchor_loss` remains unweighted; `anchor_weighted_loss` and `anchor_loss_weight` are also logged for clarity.
+- The first formal ablation setting uses `anchor_loss_weight: 0.5`. This keeps the action diffusion objective primary while still training phase / distance / approach / waypoint heads.
+- Updated AnchorVLA four-suite configs to `trainer.gradient_accumulation_steps: 1`. With the planned 4 GPUs and `PER_DEVICE_BATCH_SIZE=32`, the effective global batch is `4 * 32 * 1 = 128`.
+- Learning rate remains unchanged at `2.5e-5`; batch-size and architecture ablations should not be mixed with LR scaling in the first comparison.
+- Runtime online HF downloads should not be part of formal Slurm jobs. A pre-populated HF cache or an explicit local weight directory is fine; the operational rule is to avoid live network dependency during training. DINOv3 ViT-L/16 is already available locally at `playground/Pretrained_models/dinov3-vitl16-pretrain-lvd1689m`.

@@ -214,6 +214,21 @@ class M1AnchorRoutingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "use_anchor_cross_attn"):
             model._validate_contact_anchor_bridge_variant()
 
+    def test_anchor_loss_weight_scales_auxiliary_loss_in_total_action_loss(self):
+        model = self.make_shell("replace")
+        model.config = SimpleNamespace(
+            framework=SimpleNamespace(
+                contact_anchor_bridge=SimpleNamespace(anchor_loss_weight=0.5),
+            ),
+        )
+        action_dit_loss = torch.tensor(3.0)
+        anchor_loss_dict = {"anchor_loss": torch.tensor(2.0)}
+
+        total_loss, metric_dict = model._combine_action_and_anchor_losses(action_dit_loss, anchor_loss_dict)
+
+        torch.testing.assert_close(total_loss, torch.tensor(4.0))
+        torch.testing.assert_close(metric_dict["anchor_weighted_loss"], torch.tensor(1.0))
+
 
 if __name__ == "__main__":
     unittest.main()
