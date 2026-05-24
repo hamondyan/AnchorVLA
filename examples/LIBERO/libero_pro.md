@@ -51,17 +51,23 @@ unset DEBUG
 
 ## Prepare LIBERO-Pro
 
-Clone or copy a LIBERO-Pro checkout outside AnchorVLA:
+Clone the official LIBERO-Pro checkout outside AnchorVLA:
 
 ```bash
 git clone https://github.com/Zxy-MLlab/LIBERO-PRO.git "${LIBERO_HOME}"
 ```
 
-If network cloning is unstable, copying an already installed base LIBERO checkout
-and then applying the pinned AnchorVLA registry also works:
+Do not use a plain base LIBERO checkout as the LIBERO-Pro root. Applying the
+pinned AnchorVLA benchmark registry to base LIBERO is not enough: the object
+perturbation suites need LIBERO-Pro self-designed objects and assets such as
+`yellow_cabinet`, `black_bowl`, and `bigger_alphabet_soup`. A base LIBERO
+checkout will register the suite names but fail when creating these envs.
+
+If network cloning is unstable, copy an already cloned official LIBERO-Pro tree
+instead of copying base LIBERO:
 
 ```bash
-cp -a /public/home/chenglongyan/workspace/LIBERO "${LIBERO_HOME}"
+cp -a /public/home/chenglongyan/workspace/LIBERO-PRO-official-probe "${LIBERO_HOME}"
 cp "${REPO_ROOT}/examples/LIBERO/libero_pro_benchmark/__init__.py" \
   "${LIBERO_HOME}/libero/libero/benchmark/__init__.py"
 cp "${REPO_ROOT}/examples/LIBERO/libero_pro_benchmark/libero_suite_task_map.py" \
