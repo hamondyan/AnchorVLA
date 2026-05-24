@@ -32,7 +32,9 @@ Run all commands from the repository root.
 | ---- | ------- | ----------- |
 | `deployment/model_server/server_policy_M1.py` | Start the InternVLA policy websocket server. | `internvla_m1` |
 | `examples/LIBERO/eval_libero.py` | Run one LIBERO task suite against the policy server. | `libero` |
+| `examples/LIBERO/eval_libero_batched.py` | Run one task shard with multiple simulator envs in one process. | `libero` |
 | `examples/LIBERO/libero.md` | Runbook with suite-specific server/client commands. | docs |
+| `examples/LIBERO/libero_pro.md` | LIBERO-Pro setup, env generation, batched smoke, and known pitfalls. | docs |
 | `examples/LIBERO/result_utils.py` | Save `eval_results.json` success-rate summaries. | imported by eval |
 
 ### Runtime Variables
@@ -201,54 +203,13 @@ CUDA_VISIBLE_DEVICES=7 python examples/LIBERO/eval_libero.py \
 
 ## LIBERO-Pro Eval-Only
 
-LIBERO-Pro is used here only as an evaluation benchmark. The official release provides
-perturbed `bddl_files` and `init_files`; it does not provide supervised action
-trajectory training data. Do not add LIBERO-Pro to `datasets.vla_data` unless a
-separate demonstration/action dataset has been collected and converted to LeRobot.
+LIBERO-Pro is used here only as an evaluation benchmark. Keep LIBERO-Pro as an
+external checkout and keep adapter code in AnchorVLA.
 
-Use an external LIBERO-Pro checkout so the original LIBERO environment remains clean:
-
-```bash
-export LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO
-export LIBERO_CONFIG_PATH=${LIBERO_HOME}/libero
-export PYTHONPATH=$(pwd):${LIBERO_HOME}:${PYTHONPATH}
-```
-
-Download and place LIBERO-Pro `bddl_files` and `init_files` according to the official
-LIBERO-Pro README. Do downloads and real rollouts on a Slurm compute node, not on
-`mgmtserver02`.
-
-The default eval matrix is:
-
-```text
-libero_goal_{lan,object,swap,task,env}
-libero_spatial_{lan,object,swap,task,env}
-libero_object_{lan,object,swap,task,env}
-libero_10_{lan,object,swap,task,env}
-```
-
-Full matrix runner:
-
-```bash
-CKPT_PATH=playground/Checkpoints/phase2_B_prefix_dino_xattn_libero_goal_gpus4_bz40/checkpoints/steps_40000_pytorch_model.pt \
-GPU_ID=0 \
-PORT=13000 \
-NUM_TRIALS_PER_TASK=50 \
-LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO \
-bash scripts/run_scripts/run_libero_pro_eval_matrix.sh
-```
-
-For smoke tests, restrict `SUITES` and trials:
-
-```bash
-SUITES=libero_goal_lan \
-NUM_TRIALS_PER_TASK=1 \
-CKPT_PATH=playground/Checkpoints/phase2_B_prefix_dino_xattn_libero_goal_gpus4_bz40/checkpoints/steps_40000_pytorch_model.pt \
-GPU_ID=0 \
-PORT=13000 \
-LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO \
-bash scripts/run_scripts/run_libero_pro_eval_matrix.sh
-```
+See [examples/LIBERO/libero_pro.md](libero_pro.md) for the reproducible setup
+runbook, including packaged perturbation preparation, dynamic `env` perturbation
+generation, batched smoke commands, full-matrix commands, and known failure
+modes.
 
 
 # 🚀 LIBERO Training

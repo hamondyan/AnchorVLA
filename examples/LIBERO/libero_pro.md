@@ -1,0 +1,320 @@
+# LIBERO-Pro Eval Runbook
+
+This note records the installation and evaluation flow that was verified for
+AnchorVLA. LIBERO-Pro is used here as an eval-only generalization benchmark.
+Do not mix it into VLA training unless separate action trajectory demonstrations
+have been collected and converted.
+
+## Scope
+
+Keep the code changes in AnchorVLA and keep LIBERO-Pro as an external checkout.
+
+AnchorVLA owns:
+
+- policy server integration: `deployment/model_server/server_policy_M1.py`
+- LIBERO/LIBERO-Pro eval clients: `examples/LIBERO/eval_libero.py`,
+  `examples/LIBERO/eval_libero_batched.py`
+- suite metadata: `examples/LIBERO/suite_config.py`
+- pinned LIBERO-Pro benchmark registry:
+  `examples/LIBERO/libero_pro_benchmark/`
+- matrix runners under `scripts/run_scripts/`
+
+The external LIBERO-Pro checkout owns benchmark assets and generated files:
+
+- `libero/libero/bddl_files/`
+- `libero/libero/init_files/`
+- `libero/config.yaml`
+
+## Environments
+
+Use two Python environments:
+
+- `internvla-m1`: starts the AnchorVLA policy server.
+- `libero`: runs LIBERO/LIBERO-Pro simulator clients and env generation.
+
+On the Slurm cluster, do downloads, env generation, rollouts, and smoke tests on
+compute nodes. Do not run IO-heavy or render-heavy tasks on `mgmtserver02`.
+
+Common environment variables:
+
+```bash
+export REPO_ROOT=/public/home/chenglongyan/workspace/AnchorVLA
+export LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO
+export LIBERO_CONFIG_PATH=${LIBERO_HOME}/libero
+export PYTHONPATH=${REPO_ROOT}:${LIBERO_HOME}:${PYTHONPATH}
+export TOKENIZERS_PARALLELISM=false
+export NO_ALBUMENTATIONS_UPDATE=1
+export HF_HUB_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+unset DEBUG
+```
+
+## Prepare LIBERO-Pro
+
+Clone or copy a LIBERO-Pro checkout outside AnchorVLA:
+
+```bash
+git clone https://github.com/Zxy-MLlab/LIBERO-PRO.git "${LIBERO_HOME}"
+```
+
+If network cloning is unstable, copying an already installed base LIBERO checkout
+and then applying the pinned AnchorVLA registry also works:
+
+```bash
+cp -a /public/home/chenglongyan/workspace/LIBERO "${LIBERO_HOME}"
+cp "${REPO_ROOT}/examples/LIBERO/libero_pro_benchmark/__init__.py" \
+  "${LIBERO_HOME}/libero/libero/benchmark/__init__.py"
+cp "${REPO_ROOT}/examples/LIBERO/libero_pro_benchmark/libero_suite_task_map.py" \
+  "${LIBERO_HOME}/libero/libero/benchmark/libero_suite_task_map.py"
+```
+
+Write `libero/config.yaml` so the active LIBERO package resolves assets from the
+external checkout:
+
+```bash
+cat >"${LIBERO_HOME}/libero/config.yaml" <<YAML
+assets: ${LIBERO_HOME}/libero/libero/./assets
+bddl_files: ${LIBERO_HOME}/libero/libero/./bddl_files
+benchmark_root: ${LIBERO_HOME}/libero/libero
+datasets: ${LIBERO_HOME}/libero/libero/../datasets
+init_states: ${LIBERO_HOME}/libero/libero/./init_files
+YAML
+```
+
+Validate that the checkout is visible:
+
+```bash
+conda activate libero
+python - <<'PY'
+from libero.libero import benchmark
+
+for name in ["libero_goal_lan", "libero_spatial_lan", "libero_object_lan", "libero_10_lan"]:
+    suite = benchmark.get_benchmark_dict()[name]()
+    print(name, suite.n_tasks, len(suite.get_task_init_states(0)))
+PY
+```
+
+## Prepare Packaged Perturbations
+
+The packaged LIBERO-Pro assets cover these 16 suites:
+
+```text
+libero_goal_{lan,object,swap,task}
+libero_spatial_{lan,object,swap,task}
+libero_object_{lan,object,swap,task}
+libero_10_{lan,object,swap,task}
+```
+
+Use the official LIBERO-Pro README or the existing Slurm runner to place the
+corresponding `bddl_files/<suite>/` and `init_files/<suite>/` directories under
+`${LIBERO_HOME}/libero/libero/`. The runner
+`scripts/run_scripts/slurm_libero_pro_pretrained_matrix.sbatch` contains the
+download and validation logic used locally.
+
+## Generate Env Perturbations
+
+The `env` perturbation is registered by LIBERO-Pro but is not present in the
+packaged HuggingFace data. Generate it from the official perturbation code on a
+GPU/EGL compute node. CPU-only generation can fail with `EGL_BAD_DISPLAY`.
+
+Important details:
+
+- call `perturbation.create_env(configs=cfg)` with
+  `cfg["task_suite_name"] = <base_suite>`
+- the official code writes `<base_suite>_temp`
+- copy `<base_suite>_temp` to `<base_suite>_env` for the benchmark registry
+
+Minimal generation script body:
+
+```bash
+conda activate libero
+export REPO_ROOT=/public/home/chenglongyan/workspace/AnchorVLA
+export LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO
+export LIBERO_CONFIG_PATH=${LIBERO_HOME}/libero
+export PYTHONPATH=${REPO_ROOT}:${LIBERO_HOME}:${PYTHONPATH}
+
+work_root=${REPO_ROOT}/results/libero_pro/env_generation
+mkdir -p "${work_root}/notebooks" "${work_root}/libero_ood"
+cd "${work_root}"
+
+curl -fsSL https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/perturbation.py \
+  -o perturbation.py
+curl -fsSL https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/evaluation_config.yaml \
+  -o evaluation_config.yaml
+curl -fsSL https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/notebooks/generate_init_states.py \
+  -o notebooks/generate_init_states.py
+for name in ood_language.yaml ood_object.yaml ood_spatial_relation.yaml ood_task.yaml ood_environment.yaml; do
+  curl -fsSL "https://raw.githubusercontent.com/Zxy-MLlab/LIBERO-PRO/master/libero_ood/${name}" \
+    -o "libero_ood/${name}"
+done
+
+python - <<'PY'
+import shutil
+from pathlib import Path
+
+import perturbation
+import yaml
+from libero.libero import benchmark, get_libero_path
+
+libero_home = Path(__import__("os").environ["LIBERO_HOME"])
+base_cfg = yaml.safe_load(Path("evaluation_config.yaml").read_text())
+suites = ["libero_goal", "libero_spatial", "libero_object", "libero_10"]
+
+for base_suite in suites:
+    temp_name = f"{base_suite}_temp"
+    env_name = f"{base_suite}_env"
+    bddl_base = libero_home / "libero/libero/bddl_files" / base_suite
+    bddl_temp = libero_home / "libero/libero/bddl_files" / temp_name
+    init_temp = libero_home / "libero/libero/init_files" / temp_name
+    bddl_env = libero_home / "libero/libero/bddl_files" / env_name
+    init_env = libero_home / "libero/libero/init_files" / env_name
+
+    for path in (bddl_temp, init_temp, bddl_env, init_env):
+        if path.exists():
+            shutil.rmtree(path)
+
+    cfg = dict(base_cfg)
+    cfg["bddl_files_path"] = str(bddl_base)
+    cfg["script_path"] = str(Path.cwd() / "notebooks/generate_init_states.py")
+    cfg["init_file_dir"] = str(libero_home / "libero/libero/init_files")
+    cfg["task_suite_name"] = base_suite
+    cfg["use_environment"] = True
+    cfg["use_swap"] = False
+    cfg["use_object"] = False
+    cfg["use_language"] = False
+    cfg["use_task"] = False
+
+    print(f"generating {env_name}", flush=True)
+    perturbation.create_env(configs=cfg)
+    shutil.copytree(bddl_temp, bddl_env)
+    shutil.copytree(init_temp, init_env)
+    print(env_name, len(list(bddl_env.glob("*.bddl"))), len(list(init_env.glob("*.pruned_init"))))
+
+benchmark_dict = benchmark.get_benchmark_dict()
+for env_name in ["libero_goal_env", "libero_spatial_env", "libero_object_env", "libero_10_env"]:
+    suite = benchmark_dict[env_name]()
+    assert suite.n_tasks == 10, (env_name, suite.n_tasks)
+    for task_idx in range(suite.n_tasks):
+        task = suite.get_task(task_idx)
+        bddl = Path(suite.get_task_bddl_file_path(task_idx))
+        init = Path(get_libero_path("init_states")) / env_name / task.init_states_file
+        assert bddl.is_file(), bddl
+        assert init.is_file(), init
+    print(env_name, "task0_init_states", len(suite.get_task_init_states(0)))
+PY
+```
+
+Expected validation for each `*_env` suite:
+
+- `n_tasks == 10`
+- 10 `.bddl` files
+- 10 `.pruned_init` files
+- task0 has 50 init states
+
+## Evaluation
+
+Use the same checkpoint path for the policy server and the eval client. The
+client reads checkpoint-specific action unnormalization stats from
+`--args.pretrained-path`.
+
+The four official pretrained checkpoints map to base suites as follows:
+
+```text
+Goal    -> playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Goal/checkpoints/steps_30000_pytorch_model.pt
+Spatial -> playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Spatial/checkpoints/steps_30000_pytorch_model.pt
+Object  -> playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Object/checkpoints/steps_30000_pytorch_model.pt
+Long    -> playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Long/checkpoints/steps_30000_pytorch_model.pt
+```
+
+Single-suite smoke with the batched client:
+
+```bash
+SUITES=libero_goal_lan \
+TASK_IDS=0 \
+NUM_TRIALS_PER_TASK=2 \
+EVAL_CLIENT=batched \
+PARALLEL_ENVS=2 \
+SAVE_VIDEOS=0 \
+CKPT_PATH=playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Goal/checkpoints/steps_30000_pytorch_model.pt \
+GPU_ID=0 \
+PORT=13000 \
+LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO \
+bash scripts/run_scripts/run_libero_pro_eval_matrix.sh
+```
+
+One task with 50 parallel trials:
+
+```bash
+SUITES=libero_goal_lan \
+TASK_IDS=0 \
+NUM_TRIALS_PER_TASK=50 \
+EVAL_CLIENT=batched \
+PARALLEL_ENVS=50 \
+SAVE_VIDEOS=0 \
+CKPT_PATH=playground/Pretrained_models/LIBERO/InternVLA-M1-LIBERO-Goal/checkpoints/steps_30000_pytorch_model.pt \
+GPU_ID=0 \
+PORT=13000 \
+LIBERO_HOME=/public/home/chenglongyan/workspace/LIBERO-PRO \
+bash scripts/run_scripts/run_libero_pro_eval_matrix.sh
+```
+
+Full 20-suite matrix after `env` files are generated:
+
+```bash
+export SUITES=libero_goal_lan,libero_goal_object,libero_goal_swap,libero_goal_task,libero_goal_env,\
+libero_spatial_lan,libero_spatial_object,libero_spatial_swap,libero_spatial_task,libero_spatial_env,\
+libero_object_lan,libero_object_object,libero_object_swap,libero_object_task,libero_object_env,\
+libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env
+```
+
+Then run the matrix runner with the desired checkpoint. If `SUITES` is unset,
+the current runner default targets the 16 packaged non-`env` suites.
+
+## Batched Client Notes
+
+`eval_libero_batched.py` parallelizes trials within a single task shard. It is
+not a multi-task scheduler. The recommended shard is:
+
+```text
+one suite + one task id + num_trials_per_task trials
+```
+
+For standard LIBERO-Pro evaluation, `num_trials_per_task=50` and
+`PARALLEL_ENVS=50` lets one client finish one task in a single batched rollout.
+This was validated on `libero_goal_lan` task0. Other tasks and suites should be
+sample-smoked before large runs.
+
+## Known Pitfalls
+
+- LIBERO-Pro is eval-only in this setup. It does not provide supervised action
+  trajectory training data.
+- `env` perturbations need dynamic generation; packaged data only covers
+  `lan/object/swap/task`.
+- Generate init states on a GPU/EGL compute node. CPU partition generation can
+  fail with `EGL_BAD_DISPLAY`.
+- Do not force `MUJOCO_GL`, `PYOPENGL_PLATFORM`, or `MUJOCO_EGL_DEVICE_ID` unless
+  debugging a specific node. The README-style setup without explicit EGL
+  overrides was more stable locally.
+- Some nodes can native-abort in robosuite `read_pixels` during rollout. If the
+  server is ready and the client aborts early in native code, first retry on a
+  known-good node before changing eval logic.
+- The policy server and client must use the same port and the same checkpoint
+  path.
+- `libero_10` is the long-horizon suite; use the Long checkpoint for it.
+- Low success in a 2-trial smoke does not by itself mean integration failure.
+  The smoke criterion is that the server, simulator, state/action adapter, and
+  result writing complete without abort.
+
+## Local Verification Record
+
+Known-good smoke results from this integration:
+
+```text
+libero_goal_env    task0, 2 trials, Goal ckpt:    0/2, job 80882
+libero_spatial_env task0, 2 trials, Spatial ckpt: 1/2, job 80975
+libero_object_env  task0, 2 trials, Object ckpt:  0/2, job 80977
+libero_10_env      task0, 2 trials, Long ckpt:    2/2, job 80976
+```
+
+All four jobs completed with Slurm exit code `0:0`, so the `env` perturbation
+path is runnable end to end.
