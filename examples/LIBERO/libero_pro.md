@@ -270,6 +270,46 @@ libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env
 Then run the matrix runner with the desired checkpoint. If `SUITES` is unset,
 the current runner default targets the 16 packaged non-`env` suites.
 
+Matched evaluation for the four official pretrained checkpoints:
+
+```bash
+sbatch scripts/run_scripts/slurm_libero_pro_matched_pretrained_matrix.sbatch
+```
+
+This runner uses the intended matched mapping:
+
+```text
+Goal ckpt    -> libero_goal_{lan,object,swap,task,env}
+Spatial ckpt -> libero_spatial_{lan,object,swap,task,env}
+Object ckpt  -> libero_object_{lan,object,swap,task,env}
+Long ckpt    -> libero_10_{lan,object,swap,task,env}
+```
+
+It runs task shards with:
+
+```text
+TASK_SHARD_IDS=0,1,2,3,4,5,6,7,8,9
+NUM_TRIALS_PER_TASK=50
+EVAL_CLIENT=batched
+PARALLEL_ENVS=50
+```
+
+Total workload:
+
+```text
+4 checkpoints * 5 perturbations * 10 tasks * 50 trials = 10000 episodes
+```
+
+The output root contains per-task `eval_results.json` files plus:
+
+```text
+matched_worker_plan.tsv
+summary_matched_tasks.json
+summary_matched_tasks.csv
+summary_matched_suites.json
+summary_matched_suites.csv
+```
+
 ## Batched Client Notes
 
 `eval_libero_batched.py` parallelizes trials within a single task shard. It is

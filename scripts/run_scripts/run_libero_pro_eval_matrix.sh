@@ -15,6 +15,7 @@ port="${PORT:-13000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
 save_videos="${SAVE_VIDEOS:-0}"
 task_ids="${TASK_IDS:-}"
+task_shard_ids="${TASK_SHARD_IDS:-}"
 recreate_env_per_episode="${RECREATE_ENV_PER_EPISODE:-0}"
 eval_client="${EVAL_CLIENT:-single}"
 parallel_envs="${PARALLEL_ENVS:-1}"
@@ -64,6 +65,7 @@ fi
   echo "num_trials_per_task=${num_trials_per_task}"
   echo "save_videos=${save_videos}"
   echo "task_ids=${task_ids}"
+  echo "task_shard_ids=${task_shard_ids}"
   echo "recreate_env_per_episode=${recreate_env_per_episode}"
   echo "eval_client=${eval_client}"
   echo "parallel_envs=${parallel_envs}"
@@ -79,6 +81,14 @@ fi
 
 if [[ ! -d "${libero_config_path}" ]]; then
   echo "Missing LIBERO-Pro config path: ${libero_config_path}" >&2
+  exit 1
+fi
+if [[ -n "${task_shard_ids}" && -n "${task_ids}" ]]; then
+  echo "TASK_SHARD_IDS and TASK_IDS are mutually exclusive" >&2
+  exit 1
+fi
+if [[ -n "${task_shard_ids}" && "${eval_client}" != "batched" ]]; then
+  echo "TASK_SHARD_IDS requires EVAL_CLIENT=batched" >&2
   exit 1
 fi
 
@@ -140,23 +150,20 @@ trap cleanup_server EXIT
 
 wait_for_server_ready "${server_pid}" "${server_log}"
 
-for suite in "${suites[@]}"; do
-  suite="$(printf '%s' "${suite}" | xargs)"
-  if [[ -z "${suite}" ]]; then
-    continue
-  fi
-  out_dir="${result_root}/${suite}"
-  client_log="${log_root}/${suite}_client.log"
-  video_arg="--args.no-save-videos"
+run_client() {
+  local suite="$1"
+  local out_dir="$2"
+  local client_log="$3"
+  local task_ids_arg="$4"
+  local video_arg="--args.no-save-videos"
   if [[ "${save_videos}" == "1" ]]; then
     video_arg="--args.save-videos"
   fi
-  recreate_env_arg="--args.no-recreate-env-per-episode"
+  local recreate_env_arg="--args.no-recreate-env-per-episode"
   if [[ "${recreate_env_per_episode}" == "1" ]]; then
     recreate_env_arg="--args.recreate-env-per-episode"
   fi
   mkdir -p "${out_dir}"
-  echo "[$(date --iso-8601=seconds)] suite=${suite} out_dir=${out_dir}" | tee -a "${result_root}/manifest.txt"
   if [[ "${eval_client}" == "single" ]]; then
     CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero.py \
       --args.pretrained-path "${ckpt_path}" \
@@ -164,7 +171,7 @@ for suite in "${suites[@]}"; do
       --args.port "${port}" \
       --args.task-suite-name "${suite}" \
       --args.num-trials-per-task "${num_trials_per_task}" \
-      --args.task-ids "${task_ids}" \
+      --args.task-ids "${task_ids_arg}" \
       "${video_arg}" \
       "${recreate_env_arg}" \
       --args.video-out-path "${out_dir}" \
@@ -177,13 +184,40 @@ for suite in "${suites[@]}"; do
       --args.task-suite-name "${suite}" \
       --args.num-trials-per-task "${num_trials_per_task}" \
       --args.parallel-envs "${parallel_envs}" \
-      --args.task-ids "${task_ids}" \
+      --args.task-ids "${task_ids_arg}" \
       "${video_arg}" \
       --args.video-out-path "${out_dir}" \
       >"${client_log}" 2>&1
   else
     echo "Unsupported EVAL_CLIENT=${eval_client}; expected single or batched" >&2
     exit 1
+  fi
+}
+
+for suite in "${suites[@]}"; do
+  suite="$(printf '%s' "${suite}" | xargs)"
+  if [[ -z "${suite}" ]]; then
+    continue
+  fi
+  if [[ -n "${task_shard_ids}" ]]; then
+    IFS=',' read -r -a shard_ids <<< "${task_shard_ids}"
+    for raw_task_id in "${shard_ids[@]}"; do
+      task_id="$(printf '%s' "${raw_task_id}" | xargs)"
+      if [[ -z "${task_id}" ]]; then
+        echo "Invalid empty task id in TASK_SHARD_IDS=${task_shard_ids}" >&2
+        exit 1
+      fi
+      out_dir="${result_root}/${suite}/task_${task_id}"
+      client_log="${log_root}/${suite}_task_${task_id}_client.log"
+      echo "[$(date --iso-8601=seconds)] suite=${suite} task_id=${task_id} out_dir=${out_dir}" \
+        | tee -a "${result_root}/manifest.txt"
+      run_client "${suite}" "${out_dir}" "${client_log}" "${task_id}"
+    done
+  else
+    out_dir="${result_root}/${suite}"
+    client_log="${log_root}/${suite}_client.log"
+    echo "[$(date --iso-8601=seconds)] suite=${suite} out_dir=${out_dir}" | tee -a "${result_root}/manifest.txt"
+    run_client "${suite}" "${out_dir}" "${client_log}" "${task_ids}"
   fi
 done
 
