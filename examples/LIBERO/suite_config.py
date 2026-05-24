@@ -19,6 +19,13 @@ LIBERO_PRO_PERTURBATIONS: tuple[str, ...] = (
     "env",
 )
 
+LIBERO_PRO_PACKAGED_PERTURBATIONS: tuple[str, ...] = (
+    "lan",
+    "object",
+    "swap",
+    "task",
+)
+
 _MAX_STEPS_BY_BASE_SUITE: dict[str, int] = {
     "libero_spatial": 220,
     "libero_object": 280,
@@ -53,6 +60,13 @@ def build_libero_pro_suite_matrix(
     return [f"{base_suite}_{perturbation}" for base_suite in base_suites for perturbation in perturbations]
 
 
+def build_packaged_libero_pro_suite_matrix(
+    base_suites: tuple[str, ...] = LIBERO_PRO_BASE_SUITES,
+    perturbations: tuple[str, ...] = LIBERO_PRO_PACKAGED_PERTURBATIONS,
+) -> list[str]:
+    return [f"{base_suite}_{perturbation}" for base_suite in base_suites for perturbation in perturbations]
+
+
 def ensure_suite_registered(task_suite_name: str, benchmark_dict: Mapping[str, Any]) -> str:
     if task_suite_name in benchmark_dict:
         return task_suite_name
@@ -61,3 +75,22 @@ def ensure_suite_registered(task_suite_name: str, benchmark_dict: Mapping[str, A
         f"Task suite is not registered in the active LIBERO checkout: {task_suite_name}. "
         f"Available suites: {available_suites}"
     )
+
+
+def parse_task_ids(raw_task_ids: str, num_tasks: int) -> list[int]:
+    if raw_task_ids == "":
+        return list(range(num_tasks))
+
+    task_ids: list[int] = []
+    for raw_id in raw_task_ids.split(","):
+        raw_id = raw_id.strip()
+        if raw_id == "":
+            raise ValueError(f"Invalid empty task id in task id list: {raw_task_ids!r}")
+        try:
+            task_id = int(raw_id)
+        except ValueError as exc:
+            raise ValueError(f"Invalid task id {raw_id!r}; expected integer ids") from exc
+        if task_id < 0 or task_id >= num_tasks:
+            raise ValueError(f"Task id {task_id} is out of range [0, {num_tasks - 1}]")
+        task_ids.append(task_id)
+    return task_ids

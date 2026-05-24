@@ -224,3 +224,108 @@ class M1Inference:
             f"please choose from: {norm_stats.keys()}"
         )
         return unnorm_key
+
+
+class BatchedM1Inference:
+    def __init__(
+        self,
+        policy_ckpt_path,
+        unnorm_key: Optional[str] = None,
+        image_size: list[int] = [224, 224],
+        use_ddim: bool = True,
+        num_ddim_steps: int = 10,
+        host="0.0.0.0",
+        port=10095,
+        client=None,
+        action_norm_stats: Optional[Dict[str, np.ndarray]] = None,
+        action_chunk_size: Optional[int] = None,
+    ) -> None:
+        self.client = client if client is not None else WebsocketClientPolicy(host, port)
+        self.unnorm_key = unnorm_key
+        self.image_size = image_size
+        self.use_ddim = use_ddim
+        self.num_ddim_steps = num_ddim_steps
+        self.slot_task_descriptions: dict[int, str] = {}
+        self.slot_raw_actions: dict[int, np.ndarray] = {}
+
+        if action_norm_stats is None:
+            if policy_ckpt_path is None:
+                raise ValueError("policy_ckpt_path is required when action_norm_stats is not provided")
+            action_norm_stats = M1Inference.get_action_stats(unnorm_key, policy_ckpt_path=policy_ckpt_path)
+        self.action_norm_stats = action_norm_stats
+
+        if action_chunk_size is None:
+            if policy_ckpt_path is None:
+                raise ValueError("policy_ckpt_path is required when action_chunk_size is not provided")
+            action_chunk_size = M1Inference.get_action_chunk_size(policy_ckpt_path=policy_ckpt_path)
+        self.action_chunk_size = action_chunk_size
+
+    def reset_slot(self, slot_id: int, task_description: str) -> None:
+        self.slot_task_descriptions[slot_id] = task_description
+        self.slot_raw_actions.pop(slot_id, None)
+
+    def step_many(self, slot_inputs: Sequence[dict]) -> list[dict]:
+        if not slot_inputs:
+            return []
+
+        fetch_inputs = []
+        for slot_input in slot_inputs:
+            slot_id = int(slot_input["slot_id"])
+            task_description = slot_input.get("task_description")
+            if task_description is not None and self.slot_task_descriptions.get(slot_id) != task_description:
+                self.reset_slot(slot_id, task_description)
+            if slot_id not in self.slot_task_descriptions:
+                raise ValueError(f"Slot {slot_id} has not been reset with a task description")
+            if int(slot_input["step"]) % self.action_chunk_size == 0 or slot_id not in self.slot_raw_actions:
+                fetch_inputs.append(slot_input)
+
+        if fetch_inputs:
+            vla_input = {
+                "batch_images": [
+                    [self._resize_image(image) for image in slot_input["images"]]
+                    for slot_input in fetch_inputs
+                ],
+                "instructions": [
+                    self.slot_task_descriptions[int(slot_input["slot_id"])]
+                    for slot_input in fetch_inputs
+                ],
+                "unnorm_key": self.unnorm_key,
+                "do_sample": False,
+                "use_ddim": self.use_ddim,
+                "num_ddim_steps": self.num_ddim_steps,
+            }
+            if all(slot_input.get("state") is not None for slot_input in fetch_inputs):
+                vla_input["batch_states"] = [slot_input["state"] for slot_input in fetch_inputs]
+            response = self.client.infer(vla_input)
+            normalized_actions = np.asarray(response["data"]["normalized_actions"], dtype=np.float32)
+            if normalized_actions.shape[0] != len(fetch_inputs):
+                raise ValueError(
+                    f"Server returned {normalized_actions.shape[0]} action batches for {len(fetch_inputs)} inputs"
+                )
+            for batch_idx, slot_input in enumerate(fetch_inputs):
+                slot_id = int(slot_input["slot_id"])
+                self.slot_raw_actions[slot_id] = M1Inference.unnormalize_actions(
+                    normalized_actions=normalized_actions[batch_idx],
+                    action_norm_stats=self.action_norm_stats,
+                )
+
+        outputs = []
+        for slot_input in slot_inputs:
+            slot_id = int(slot_input["slot_id"])
+            chunk_step = int(slot_input["step"]) % self.action_chunk_size
+            raw_actions = self.slot_raw_actions[slot_id]
+            raw_action = raw_actions[chunk_step]
+            outputs.append(
+                {
+                    "slot_id": slot_id,
+                    "raw_action": {
+                        "world_vector": np.array(raw_action[:3]),
+                        "rotation_delta": np.array(raw_action[3:6]),
+                        "open_gripper": np.array(raw_action[6:7]),
+                    },
+                }
+            )
+        return outputs
+
+    def _resize_image(self, image: np.ndarray) -> np.ndarray:
+        return cv.resize(image, tuple(self.image_size), interpolation=cv.INTER_AREA)

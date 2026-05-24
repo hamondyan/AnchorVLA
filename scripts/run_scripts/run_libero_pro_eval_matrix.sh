@@ -14,12 +14,16 @@ gpu_id="${GPU_ID:-0}"
 port="${PORT:-13000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
 save_videos="${SAVE_VIDEOS:-0}"
+task_ids="${TASK_IDS:-}"
+recreate_env_per_episode="${RECREATE_ENV_PER_EPISODE:-0}"
+eval_client="${EVAL_CLIENT:-single}"
+parallel_envs="${PARALLEL_ENVS:-1}"
 eval_run_id="${EVAL_RUN_ID:-libero_pro_eval_$(date +%Y%m%d_%H%M%S)}"
 result_root="${RESULT_ROOT:-results/libero_pro/${eval_run_id}}"
 log_root="${LOG_ROOT:-${result_root}/logs}"
 server_ready_timeout="${SERVER_READY_TIMEOUT:-900}"
 
-default_suites="libero_goal_lan,libero_goal_object,libero_goal_swap,libero_goal_task,libero_goal_env,libero_spatial_lan,libero_spatial_object,libero_spatial_swap,libero_spatial_task,libero_spatial_env,libero_object_lan,libero_object_object,libero_object_swap,libero_object_task,libero_object_env,libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env"
+default_suites="libero_goal_lan,libero_goal_object,libero_goal_swap,libero_goal_task,libero_spatial_lan,libero_spatial_object,libero_spatial_swap,libero_spatial_task,libero_object_lan,libero_object_object,libero_object_swap,libero_object_task,libero_10_lan,libero_10_object,libero_10_swap,libero_10_task"
 IFS=',' read -r -a suites <<< "${SUITES:-${default_suites}}"
 
 export LIBERO_HOME="${libero_home}"
@@ -28,6 +32,8 @@ export PYTHONPATH="${repo_root}:${libero_home}:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED="${PYTHONUNBUFFERED:-1}"
 export TOKENIZERS_PARALLELISM=false
 export NO_ALBUMENTATIONS_UPDATE="${NO_ALBUMENTATIONS_UPDATE:-1}"
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
 unset DEBUG
 
 mkdir -p "${result_root}" "${log_root}"
@@ -57,6 +63,12 @@ fi
   echo "port=${port}"
   echo "num_trials_per_task=${num_trials_per_task}"
   echo "save_videos=${save_videos}"
+  echo "task_ids=${task_ids}"
+  echo "recreate_env_per_episode=${recreate_env_per_episode}"
+  echo "eval_client=${eval_client}"
+  echo "parallel_envs=${parallel_envs}"
+  echo "hf_hub_offline=${HF_HUB_OFFLINE}"
+  echo "transformers_offline=${TRANSFORMERS_OFFLINE}"
   echo "suites=${suites[*]}"
 } | tee "${result_root}/manifest.txt"
 
@@ -139,17 +151,40 @@ for suite in "${suites[@]}"; do
   if [[ "${save_videos}" == "1" ]]; then
     video_arg="--args.save-videos"
   fi
+  recreate_env_arg="--args.no-recreate-env-per-episode"
+  if [[ "${recreate_env_per_episode}" == "1" ]]; then
+    recreate_env_arg="--args.recreate-env-per-episode"
+  fi
   mkdir -p "${out_dir}"
   echo "[$(date --iso-8601=seconds)] suite=${suite} out_dir=${out_dir}" | tee -a "${result_root}/manifest.txt"
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero.py \
-    --args.pretrained-path "${ckpt_path}" \
-    --args.host 127.0.0.1 \
-    --args.port "${port}" \
-    --args.task-suite-name "${suite}" \
-    --args.num-trials-per-task "${num_trials_per_task}" \
-    "${video_arg}" \
-    --args.video-out-path "${out_dir}" \
-    >"${client_log}" 2>&1
+  if [[ "${eval_client}" == "single" ]]; then
+    CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero.py \
+      --args.pretrained-path "${ckpt_path}" \
+      --args.host 127.0.0.1 \
+      --args.port "${port}" \
+      --args.task-suite-name "${suite}" \
+      --args.num-trials-per-task "${num_trials_per_task}" \
+      --args.task-ids "${task_ids}" \
+      "${video_arg}" \
+      "${recreate_env_arg}" \
+      --args.video-out-path "${out_dir}" \
+      >"${client_log}" 2>&1
+  elif [[ "${eval_client}" == "batched" ]]; then
+    CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero_batched.py \
+      --args.pretrained-path "${ckpt_path}" \
+      --args.host 127.0.0.1 \
+      --args.port "${port}" \
+      --args.task-suite-name "${suite}" \
+      --args.num-trials-per-task "${num_trials_per_task}" \
+      --args.parallel-envs "${parallel_envs}" \
+      --args.task-ids "${task_ids}" \
+      "${video_arg}" \
+      --args.video-out-path "${out_dir}" \
+      >"${client_log}" 2>&1
+  else
+    echo "Unsupported EVAL_CLIENT=${eval_client}; expected single or batched" >&2
+    exit 1
+  fi
 done
 
 echo "end_time=$(date --iso-8601=seconds)" | tee -a "${result_root}/manifest.txt"
