@@ -5,6 +5,7 @@ import os
 import pathlib
 from pathlib import Path
 import time
+from typing import Literal
 
 import numpy as np
 import tqdm
@@ -21,7 +22,9 @@ from examples.LIBERO.eval_libero import (  # noqa: E402
     _quat2axisangle,
 )
 from examples.LIBERO.batched_eval_utils import (  # noqa: E402
+    load_replay_actions,
     partition_trial_indices,
+    replay_action_for_slot,
     validate_batched_eval_task_ids,
 )
 from examples.LIBERO.model2libero_interface import BatchedM1Inference  # noqa: E402
@@ -50,6 +53,9 @@ class Args:
     job_name: str = "test"
     save_videos: bool = True
     task_ids: str = ""
+    action_source: Literal["policy", "dummy", "replay"] = "policy"
+    action_trace_dir: str = ""
+    replay_action_dir: str = ""
 
 
 @dataclasses.dataclass
@@ -86,12 +92,15 @@ def eval_libero_batched(args: Args) -> None:
             f"Requested {args.num_trials_per_task} trials but only {len(initial_states)} init states are available"
         )
 
-    model = BatchedM1Inference(
-        policy_ckpt_path=args.pretrained_path,
-        host=args.host,
-        port=args.port,
-        image_size=args.resize_size,
-    )
+    if args.action_source == "policy":
+        model = BatchedM1Inference(
+            policy_ckpt_path=args.pretrained_path,
+            host=args.host,
+            port=args.port,
+            image_size=args.resize_size,
+        )
+    else:
+        model = None
 
     total_episodes = 0
     total_successes = 0
@@ -126,6 +135,8 @@ def eval_libero_batched(args: Args) -> None:
                 max_steps=max_steps,
                 num_steps_wait=args.num_steps_wait,
                 save_videos=args.save_videos,
+                action_source=args.action_source,
+                replay_action_dir=args.replay_action_dir,
             )
             for slot in slots:
                 total_episodes += 1
@@ -133,7 +144,12 @@ def eval_libero_batched(args: Args) -> None:
                 if slot.success:
                     total_successes += 1
                     task_successes += 1
-                _save_slot_artifacts(slot, args.video_out_path, args.save_videos)
+                _save_slot_artifacts(
+                    slot=slot,
+                    video_out_path=args.video_out_path,
+                    save_videos=args.save_videos,
+                    action_trace_dir=args.action_trace_dir,
+                )
                 logging.info(
                     f"Episode {slot.episode_idx}: success={slot.success}; "
                     f"total={total_successes}/{total_episodes}"
@@ -178,7 +194,8 @@ def _create_slots(task, task_description, initial_states, trial_batch, seed, mod
         env, resolved_task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, seed)
         if resolved_task_description != task_description:
             task_description = resolved_task_description
-        model.reset_slot(slot_id, task_description)
+        if model is not None:
+            model.reset_slot(slot_id, task_description)
         env.reset()
         obs = env.set_init_state(initial_states[episode_idx])
         slots.append(
@@ -202,7 +219,20 @@ def _create_slots(task, task_description, initial_states, trial_batch, seed, mod
     return slots
 
 
-def _run_slot_batch(slots, model, max_steps, num_steps_wait, save_videos):
+def _run_slot_batch(
+    slots,
+    model,
+    max_steps,
+    num_steps_wait,
+    save_videos,
+    action_source,
+    replay_action_dir,
+):
+    if action_source not in {"policy", "dummy", "replay"}:
+        raise ValueError(f"Unsupported action_source: {action_source}")
+    if action_source == "policy" and model is None:
+        raise ValueError("model is required when action_source='policy'")
+    replay_actions = load_replay_actions(slots, replay_action_dir) if action_source == "replay" else {}
     diag_enabled = _batched_diag_enabled()
     diag_infer_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_INFER_INTERVAL", 25)
     slot_log_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_SLOT_INTERVAL", 10)
@@ -266,52 +296,61 @@ def _run_slot_batch(slots, model, max_steps, num_steps_wait, save_videos):
                     slot.obs["robot0_gripper_qpos"],
                 )
             )
-            slot_inputs.append(
-                {
-                    "slot_id": slot.slot_id,
-                    "images": [img, wrist_img],
-                    "task_description": slot.task_description,
-                    "state": state,
-                    "step": slot.step,
-                }
-            )
+            if action_source == "policy":
+                slot_inputs.append(
+                    {
+                        "slot_id": slot.slot_id,
+                        "images": [img, wrist_img],
+                        "task_description": slot.task_description,
+                        "state": state,
+                        "step": slot.step,
+                    }
+                )
 
-        start_time = time.time()
-        responses = model.step_many(slot_inputs)
-        infer_elapsed = time.time() - start_time
-        infer_seconds += infer_elapsed
-        infer_calls += 1
-        logging.debug(f"Batched inference B={len(slot_inputs)} time={infer_elapsed:.3f}s")
-        if diag_enabled and (infer_calls <= 3 or infer_calls % diag_infer_interval == 0):
-            logging.info(
-                "Batched inference call=%s B=%s time=%.3fs infer_seconds=%.3f env_step_seconds=%.3f "
-                "done=%s t_range=%s step_range=%s elapsed=%.3f",
-                infer_calls,
-                len(slot_inputs),
-                infer_elapsed,
-                infer_seconds,
-                env_step_seconds,
-                sum(slot.done for slot in slots),
-                _slot_range(slots, "t"),
-                _slot_range(slots, "step"),
-                time.time() - batch_start_time,
-            )
-        response_by_slot = {response["slot_id"]: response for response in responses}
+        if action_source == "policy":
+            start_time = time.time()
+            responses = model.step_many(slot_inputs)
+            infer_elapsed = time.time() - start_time
+            infer_seconds += infer_elapsed
+            infer_calls += 1
+            logging.debug(f"Batched inference B={len(slot_inputs)} time={infer_elapsed:.3f}s")
+            if diag_enabled and (infer_calls <= 3 or infer_calls % diag_infer_interval == 0):
+                logging.info(
+                    "Batched inference call=%s B=%s time=%.3fs infer_seconds=%.3f env_step_seconds=%.3f "
+                    "done=%s t_range=%s step_range=%s elapsed=%.3f",
+                    infer_calls,
+                    len(slot_inputs),
+                    infer_elapsed,
+                    infer_seconds,
+                    env_step_seconds,
+                    sum(slot.done for slot in slots),
+                    _slot_range(slots, "t"),
+                    _slot_range(slots, "step"),
+                    time.time() - batch_start_time,
+                )
+            response_by_slot = {response["slot_id"]: response for response in responses}
+        else:
+            response_by_slot = {}
 
         action_steps = 0
         for slot in active_slots:
-            raw_action = response_by_slot[slot.slot_id]["raw_action"]
-            world_vector_delta = np.asarray(raw_action.get("world_vector"), dtype=np.float32).reshape(-1)
-            rotation_delta = np.asarray(raw_action.get("rotation_delta"), dtype=np.float32).reshape(-1)
-            open_gripper = np.asarray(raw_action.get("open_gripper"), dtype=np.float32).reshape(-1)
-            if not (world_vector_delta.size == 3 and rotation_delta.size == 3 and open_gripper.size == 1):
-                raise ValueError(
-                    f"Invalid action sizes for slot {slot.slot_id}: "
-                    f"world_vector={world_vector_delta.shape}, "
-                    f"rotation_delta={rotation_delta.shape}, open_gripper={open_gripper.shape}"
-                )
-            gripper = _binarize_gripper_open(open_gripper)
-            delta_action = np.concatenate([world_vector_delta, rotation_delta, gripper], axis=0)
+            if action_source == "policy":
+                raw_action = response_by_slot[slot.slot_id]["raw_action"]
+                world_vector_delta = np.asarray(raw_action.get("world_vector"), dtype=np.float32).reshape(-1)
+                rotation_delta = np.asarray(raw_action.get("rotation_delta"), dtype=np.float32).reshape(-1)
+                open_gripper = np.asarray(raw_action.get("open_gripper"), dtype=np.float32).reshape(-1)
+                if not (world_vector_delta.size == 3 and rotation_delta.size == 3 and open_gripper.size == 1):
+                    raise ValueError(
+                        f"Invalid action sizes for slot {slot.slot_id}: "
+                        f"world_vector={world_vector_delta.shape}, "
+                        f"rotation_delta={rotation_delta.shape}, open_gripper={open_gripper.shape}"
+                    )
+                gripper = _binarize_gripper_open(open_gripper)
+                delta_action = np.concatenate([world_vector_delta, rotation_delta, gripper], axis=0)
+            elif action_source == "dummy":
+                delta_action = np.asarray(LIBERO_DUMMY_ACTION, dtype=np.float32)
+            else:
+                delta_action = replay_action_for_slot(slot, replay_actions)
             slot.full_actions.append(delta_action)
             action_step_start = time.time()
             slot.obs, reward, done, info = slot.env.step(delta_action.tolist())
@@ -363,7 +402,12 @@ def _slot_range(slots, attr: str) -> tuple[int, int]:
     return min(values), max(values)
 
 
-def _save_slot_artifacts(slot: EnvSlot, video_out_path: str, save_videos: bool) -> None:
+def _save_slot_artifacts(
+    slot: EnvSlot,
+    video_out_path: str,
+    save_videos: bool,
+    action_trace_dir: str,
+) -> None:
     suffix = "success" if slot.success else "failure"
     task_segment = slot.task_description.replace(" ", "_")
     save_replay_video(
@@ -372,6 +416,15 @@ def _save_slot_artifacts(slot: EnvSlot, video_out_path: str, save_videos: bool) 
         / f"rollout_{task_segment}_episode{slot.episode_idx}_{suffix}.mp4",
         replay_images=slot.replay_images,
     )
+    if action_trace_dir:
+        trace_dir = Path(action_trace_dir)
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        action_path = trace_dir / f"episode_{slot.episode_idx}_actions.npy"
+        if slot.full_actions:
+            actions = np.asarray(slot.full_actions, dtype=np.float32)
+        else:
+            actions = np.empty((0, 7), dtype=np.float32)
+        np.save(action_path, actions)
 
 
 def start_debugpy_once():

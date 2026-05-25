@@ -65,6 +65,43 @@ def test_eval_matrix_dry_run_records_task_shard_ids(tmp_path):
     assert "task_shard_ids=0,1" in manifest
 
 
+def test_eval_matrix_dry_run_records_diagnostic_action_mode(tmp_path):
+    result_root = tmp_path / "result"
+
+    env = {
+        **os.environ,
+        "REPO_ROOT": str(REPO_ROOT),
+        "INTERNVLA_PYTHON": sys.executable,
+        "LIBERO_PYTHON": "/bin/true",
+        "LIBERO_HOME": str(tmp_path / "LIBERO-PRO"),
+        "SUITES": "libero_10_object",
+        "TASK_SHARD_IDS": "0",
+        "ACTION_SOURCE": "dummy",
+        "ACTION_TRACE_DIR": str(tmp_path / "traces"),
+        "MUJOCO_GL": "egl",
+        "PYOPENGL_PLATFORM": "egl",
+        "MUJOCO_EGL_DEVICE_ID": "0",
+        "DRY_RUN": "1",
+        "RESULT_ROOT": str(result_root),
+    }
+
+    subprocess.run(
+        ["bash", "scripts/run_scripts/run_libero_pro_eval_matrix.sh"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    manifest = (result_root / "manifest.txt").read_text()
+    assert "action_source=dummy" in manifest
+    assert "action_trace_dir=" in manifest
+    assert "MUJOCO_GL=egl" in manifest
+    assert "PYOPENGL_PLATFORM=egl" in manifest
+    assert "MUJOCO_EGL_DEVICE_ID=0" in manifest
+
+
 def test_matched_pretrained_runner_dry_run_writes_four_worker_plan(tmp_path):
     main_repo_root = tmp_path / "AnchorVLA"
     _prepare_pretrained_ckpts(main_repo_root)

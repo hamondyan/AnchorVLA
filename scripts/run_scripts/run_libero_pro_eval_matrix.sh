@@ -9,7 +9,7 @@ libero_python="${LIBERO_PYTHON:-/public/home/chenglongyan/apps/miniconda3/envs/l
 libero_home="${LIBERO_HOME:-/public/home/chenglongyan/workspace/LIBERO-PRO}"
 libero_config_path="${LIBERO_CONFIG_PATH:-${libero_home}/libero}"
 
-ckpt_path="${CKPT_PATH:?Set CKPT_PATH to the policy checkpoint .pt file}"
+ckpt_path="${CKPT_PATH:-}"
 gpu_id="${GPU_ID:-0}"
 port="${PORT:-13000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
@@ -19,6 +19,12 @@ task_shard_ids="${TASK_SHARD_IDS:-}"
 recreate_env_per_episode="${RECREATE_ENV_PER_EPISODE:-0}"
 eval_client="${EVAL_CLIENT:-single}"
 parallel_envs="${PARALLEL_ENVS:-1}"
+action_source="${ACTION_SOURCE:-policy}"
+action_trace_dir="${ACTION_TRACE_DIR:-}"
+replay_action_dir="${REPLAY_ACTION_DIR:-}"
+export_mujoco_gl="${MUJOCO_GL:-}"
+export_pyopengl_platform="${PYOPENGL_PLATFORM:-}"
+export_mujoco_egl_device_id="${MUJOCO_EGL_DEVICE_ID:-}"
 eval_run_id="${EVAL_RUN_ID:-libero_pro_eval_$(date +%Y%m%d_%H%M%S)}"
 result_root="${RESULT_ROOT:-results/libero_pro/${eval_run_id}}"
 log_root="${LOG_ROOT:-${result_root}/logs}"
@@ -35,6 +41,15 @@ export TOKENIZERS_PARALLELISM=false
 export NO_ALBUMENTATIONS_UPDATE="${NO_ALBUMENTATIONS_UPDATE:-1}"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
+if [[ -n "${export_mujoco_gl}" ]]; then
+  export MUJOCO_GL="${export_mujoco_gl}"
+fi
+if [[ -n "${export_pyopengl_platform}" ]]; then
+  export PYOPENGL_PLATFORM="${export_pyopengl_platform}"
+fi
+if [[ -n "${export_mujoco_egl_device_id}" ]]; then
+  export MUJOCO_EGL_DEVICE_ID="${export_mujoco_egl_device_id}"
+fi
 unset DEBUG
 
 mkdir -p "${result_root}" "${log_root}"
@@ -47,7 +62,7 @@ if [[ ! -x "${libero_python}" ]]; then
   echo "Missing libero python: ${libero_python}" >&2
   exit 1
 fi
-if [[ ! -f "${ckpt_path}" ]]; then
+if [[ "${action_source}" == "policy" && ! -f "${ckpt_path}" ]]; then
   echo "Missing checkpoint: ${ckpt_path}" >&2
   exit 1
 fi
@@ -69,6 +84,12 @@ fi
   echo "recreate_env_per_episode=${recreate_env_per_episode}"
   echo "eval_client=${eval_client}"
   echo "parallel_envs=${parallel_envs}"
+  echo "action_source=${action_source}"
+  echo "action_trace_dir=${action_trace_dir}"
+  echo "replay_action_dir=${replay_action_dir}"
+  echo "MUJOCO_GL=${export_mujoco_gl}"
+  echo "PYOPENGL_PLATFORM=${export_pyopengl_platform}"
+  echo "MUJOCO_EGL_DEVICE_ID=${export_mujoco_egl_device_id}"
   echo "hf_hub_offline=${HF_HUB_OFFLINE}"
   echo "transformers_offline=${TRANSFORMERS_OFFLINE}"
   echo "suites=${suites[*]}"
@@ -89,6 +110,14 @@ if [[ -n "${task_shard_ids}" && -n "${task_ids}" ]]; then
 fi
 if [[ -n "${task_shard_ids}" && "${eval_client}" != "batched" ]]; then
   echo "TASK_SHARD_IDS requires EVAL_CLIENT=batched" >&2
+  exit 1
+fi
+if [[ "${action_source}" != "policy" && "${action_source}" != "dummy" && "${action_source}" != "replay" ]]; then
+  echo "Unsupported ACTION_SOURCE=${action_source}; expected policy, dummy, or replay" >&2
+  exit 1
+fi
+if [[ "${action_source}" == "replay" && -z "${replay_action_dir}" ]]; then
+  echo "ACTION_SOURCE=replay requires REPLAY_ACTION_DIR" >&2
   exit 1
 fi
 
@@ -133,22 +162,29 @@ wait_for_server_ready() {
 
 assert_port_free "${port}"
 server_log="${log_root}/server.log"
-CUDA_VISIBLE_DEVICES="${gpu_id}" "${internvla_python}" deployment/model_server/server_policy_M1.py \
-  --ckpt_path "${ckpt_path}" \
-  --port "${port}" \
-  --use_bf16 \
-  >"${server_log}" 2>&1 &
-server_pid="$!"
+server_pid=""
+if [[ "${action_source}" == "policy" ]]; then
+  CUDA_VISIBLE_DEVICES="${gpu_id}" "${internvla_python}" deployment/model_server/server_policy_M1.py \
+    --ckpt_path "${ckpt_path}" \
+    --port "${port}" \
+    --use_bf16 \
+    >"${server_log}" 2>&1 &
+  server_pid="$!"
+else
+  echo "ACTION_SOURCE=${action_source}; skipping policy server startup" >"${server_log}"
+fi
 
 cleanup_server() {
-  if kill -0 "${server_pid}" >/dev/null 2>&1; then
+  if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" >/dev/null 2>&1; then
     kill "${server_pid}" >/dev/null 2>&1 || true
     wait "${server_pid}" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup_server EXIT
 
-wait_for_server_ready "${server_pid}" "${server_log}"
+if [[ "${action_source}" == "policy" ]]; then
+  wait_for_server_ready "${server_pid}" "${server_log}"
+fi
 
 run_client() {
   local suite="$1"
@@ -185,6 +221,9 @@ run_client() {
       --args.num-trials-per-task "${num_trials_per_task}" \
       --args.parallel-envs "${parallel_envs}" \
       --args.task-ids "${task_ids_arg}" \
+      --args.action-source "${action_source}" \
+      --args.action-trace-dir "${action_trace_dir}" \
+      --args.replay-action-dir "${replay_action_dir}" \
       "${video_arg}" \
       --args.video-out-path "${out_dir}" \
       >"${client_log}" 2>&1
