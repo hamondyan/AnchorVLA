@@ -71,6 +71,7 @@ class EnvSlot:
     success: bool = False
     replay_images: list = dataclasses.field(default_factory=list)
     full_actions: list = dataclasses.field(default_factory=list)
+    action_trace_dir: str = ""
 
 
 def eval_libero_batched(args: Args) -> None:
@@ -124,9 +125,10 @@ def eval_libero_batched(args: Args) -> None:
             task_description=task_description,
             initial_states=initial_states,
             trial_batch=trial_batch,
-            seed=args.seed,
-            model=model,
-        )
+                seed=args.seed,
+                model=model,
+                action_trace_dir=args.action_trace_dir,
+            )
         logging.info("Created %s slots in %.3fs", len(slots), time.time() - batch_start_time)
         try:
             _run_slot_batch(
@@ -184,7 +186,7 @@ def eval_libero_batched(args: Args) -> None:
     logging.info(f"Total episodes: {total_episodes}")
 
 
-def _create_slots(task, task_description, initial_states, trial_batch, seed, model):
+def _create_slots(task, task_description, initial_states, trial_batch, seed, model, action_trace_dir):
     slots = []
     diag_enabled = _batched_diag_enabled()
     slot_log_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_SLOT_INTERVAL", 10)
@@ -205,6 +207,7 @@ def _create_slots(task, task_description, initial_states, trial_batch, seed, mod
                 env=env,
                 task_description=task_description,
                 obs=obs,
+                action_trace_dir=action_trace_dir,
             )
         )
         if diag_enabled and ((slot_id + 1) % slot_log_interval == 0 or slot_id + 1 == len(trial_batch)):
@@ -352,6 +355,7 @@ def _run_slot_batch(
             else:
                 delta_action = replay_action_for_slot(slot, replay_actions)
             slot.full_actions.append(delta_action)
+            _save_incremental_action_trace(slot)
             action_step_start = time.time()
             slot.obs, reward, done, info = slot.env.step(delta_action.tolist())
             env_step_seconds += time.time() - action_step_start
@@ -425,6 +429,15 @@ def _save_slot_artifacts(
         else:
             actions = np.empty((0, 7), dtype=np.float32)
         np.save(action_path, actions)
+
+
+def _save_incremental_action_trace(slot: EnvSlot) -> None:
+    if not slot.action_trace_dir:
+        return
+    trace_dir = Path(slot.action_trace_dir)
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    action_path = trace_dir / f"episode_{slot.episode_idx}_actions.npy"
+    np.save(action_path, np.asarray(slot.full_actions, dtype=np.float32))
 
 
 def start_debugpy_once():
