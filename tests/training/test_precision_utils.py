@@ -1,7 +1,16 @@
 import unittest
 from types import SimpleNamespace
+import sys
+import types
 
 import torch
+
+accelerate = types.ModuleType("accelerate")
+accelerate_logging = types.ModuleType("accelerate.logging")
+accelerate_logging.get_logger = lambda name: None
+accelerate.logging = accelerate_logging
+sys.modules.setdefault("accelerate", accelerate)
+sys.modules.setdefault("accelerate.logging", accelerate_logging)
 
 from InternVLA.training.precision_utils import (
     assert_deepspeed_precision_matches,
@@ -14,6 +23,7 @@ from InternVLA.training.precision_utils import (
     get_precision_dtype,
     summarize_module_parameter_dtypes,
 )
+from InternVLA.training.trainer_utils.metrics import build_param_lr_groups
 
 
 class PrecisionParsingTest(unittest.TestCase):
@@ -134,6 +144,25 @@ class PrecisionSelfCheckTest(unittest.TestCase):
         cast_model_to_mixed_precision(model, "bf16")
 
         self.assertEqual({param.dtype for param in model.parameters()}, {torch.bfloat16})
+
+
+class OptimizerParamGroupTest(unittest.TestCase):
+    def test_build_param_lr_groups_excludes_frozen_and_zero_sized_parameters(self):
+        class TinyModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.trainable = torch.nn.Parameter(torch.ones(2))
+                self.frozen = torch.nn.Parameter(torch.ones(2), requires_grad=False)
+                self.empty = torch.nn.Parameter(torch.empty(0))
+
+        model = TinyModel()
+        cfg = SimpleNamespace(trainer=SimpleNamespace(learning_rate={"base": 1e-4}))
+
+        param_groups = build_param_lr_groups(model, cfg)
+        params = [param for group in param_groups for param in group["params"]]
+
+        self.assertEqual(len(params), 1)
+        self.assertIs(params[0], model.trainable)
 
 
 if __name__ == "__main__":

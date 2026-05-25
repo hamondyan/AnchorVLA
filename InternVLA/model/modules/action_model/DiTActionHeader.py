@@ -99,6 +99,12 @@ class ActionModel(nn.Module):
         dino_cross_attn_start_layer=0,
         dino_cross_attn_end_layer=None,
         cfg_null_dino="learnable_token",
+        use_anchor_adaln=False,
+        use_anchor_cross_attn=False,
+        anchor_cross_attn_interval=1,
+        anchor_cross_attn_target="action_tokens",
+        anchor_cross_attn_start_layer=0,
+        anchor_cross_attn_end_layer=None,
         class_dropout_prob=0.1,
         n_conditon_token=64,
         token_size_override=None,
@@ -150,6 +156,12 @@ class ActionModel(nn.Module):
             dino_cross_attn_start_layer=dino_cross_attn_start_layer,
             dino_cross_attn_end_layer=dino_cross_attn_end_layer,
             cfg_null_dino=cfg_null_dino,
+            use_anchor_adaln=use_anchor_adaln,
+            use_anchor_cross_attn=use_anchor_cross_attn,
+            anchor_cross_attn_interval=anchor_cross_attn_interval,
+            anchor_cross_attn_target=anchor_cross_attn_target,
+            anchor_cross_attn_start_layer=anchor_cross_attn_start_layer,
+            anchor_cross_attn_end_layer=anchor_cross_attn_end_layer,
             n_conditon_token=n_conditon_token,
         )
         if token_size_override is not None:
@@ -161,7 +173,15 @@ class ActionModel(nn.Module):
         self.net = DiT_models[model_type](**dit_kwargs)
         self.token_size = self.net.token_size
 
-    def forward(self, gt_action, condition, dino_context=None, **kwargs):
+    def forward(
+        self,
+        gt_action,
+        condition,
+        dino_context=None,
+        anchor_adaln_context=None,
+        anchor_cross_attn_context=None,
+        **kwargs,
+    ):
         """
         Perform one diffusion training step.
 
@@ -185,7 +205,14 @@ class ActionModel(nn.Module):
         x_t = self.diffusion.q_sample(gt_action, timestep, noise)
 
         # predict noise from x_t
-        noise_pred = self.net(x_t, timestep, condition, dino_context=dino_context)
+        noise_pred = self.net(
+            x_t,
+            timestep,
+            condition,
+            dino_context=dino_context,
+            anchor_adaln_context=anchor_adaln_context,
+            anchor_cross_attn_context=anchor_cross_attn_context,
+        )
 
         assert noise_pred.shape == noise.shape == gt_action.shape
 
@@ -253,6 +280,12 @@ def get_action_model(model_typ="DiT-B", config=None):
     dino_cross_attn_start_layer = getattr(action_model_cfg, "dino_cross_attn_start_layer", 0)
     dino_cross_attn_end_layer = getattr(action_model_cfg, "dino_cross_attn_end_layer", None)
     cfg_null_dino = getattr(action_model_cfg, "cfg_null_dino", "learnable_token")
+    use_anchor_adaln = getattr(action_model_cfg, "use_anchor_adaln", False)
+    use_anchor_cross_attn = getattr(action_model_cfg, "use_anchor_cross_attn", False)
+    anchor_cross_attn_interval = getattr(action_model_cfg, "anchor_cross_attn_interval", 1)
+    anchor_cross_attn_target = getattr(action_model_cfg, "anchor_cross_attn_target", "action_tokens")
+    anchor_cross_attn_start_layer = getattr(action_model_cfg, "anchor_cross_attn_start_layer", 0)
+    anchor_cross_attn_end_layer = getattr(action_model_cfg, "anchor_cross_attn_end_layer", None)
     class_dropout_prob = getattr(action_model_cfg, "class_dropout_prob", 0.1)
     n_conditon_token = getattr(config.framework.layer_qformer, "num_query_tokens", 64)
 
@@ -269,6 +302,12 @@ def get_action_model(model_typ="DiT-B", config=None):
         dino_cross_attn_start_layer=dino_cross_attn_start_layer,
         dino_cross_attn_end_layer=dino_cross_attn_end_layer,
         cfg_null_dino=cfg_null_dino,
+        use_anchor_adaln=use_anchor_adaln,
+        use_anchor_cross_attn=use_anchor_cross_attn,
+        anchor_cross_attn_interval=anchor_cross_attn_interval,
+        anchor_cross_attn_target=anchor_cross_attn_target,
+        anchor_cross_attn_start_layer=anchor_cross_attn_start_layer,
+        anchor_cross_attn_end_layer=anchor_cross_attn_end_layer,
         class_dropout_prob=class_dropout_prob,
         n_conditon_token=n_conditon_token,
     )

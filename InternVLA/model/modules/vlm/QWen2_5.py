@@ -104,7 +104,7 @@ class _QWen_VL_Interface(nn.Module):
             target_dtype = _resolve_config_only_dtype(config=config, model_config=model_config)
             if target_dtype is not None:
                 model = model.to(dtype=target_dtype)
-        processor = AutoProcessor.from_pretrained(model_id)
+        processor = AutoProcessor.from_pretrained(model_id, use_fast=False)
         processor.tokenizer.padding_side = "left"
 
         self.model = model

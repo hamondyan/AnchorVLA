@@ -24,6 +24,7 @@ def modulate(x, shift, scale):
 
 VALID_CONDITION_INJECTIONS = {"prefix", "adaln"}
 VALID_DINO_CROSS_ATTN_TARGETS = {"action_tokens", "all_tokens"}
+VALID_ANCHOR_CROSS_ATTN_TARGETS = {"action_tokens", "all_tokens"}
 VALID_CFG_NULL_DINO = {"learnable_token"}
 
 
@@ -159,15 +160,30 @@ class DiTBlock(nn.Module):
         use_dino_cross_attn=False,
         dino_cross_attn_target="action_tokens",
         use_adaln=False,
+        use_anchor_adaln=False,
+        use_anchor_cross_attn=False,
+        anchor_cross_attn_target="action_tokens",
         **block_kwargs,
     ):
         super().__init__()
         self.use_adaln = use_adaln
+        self.use_anchor_adaln = use_anchor_adaln
         self.norm1 = nn.LayerNorm(hidden_size, elementwise_affine=False, eps=1e-6)
         self.attn = Attention(hidden_size, num_heads=num_heads, qkv_bias=True, **block_kwargs)
         self.dino_cross_attn = (
             DinoCrossAttention(hidden_size, num_heads=num_heads, target=dino_cross_attn_target, **block_kwargs)
             if use_dino_cross_attn
+            else None
+        )
+        self.anchor_cross_attn = (
+            DinoCrossAttention(
+                hidden_size,
+                num_heads=num_heads,
+                target=anchor_cross_attn_target,
+                context_name="anchor_cross_attn_context",
+                **block_kwargs,
+            )
+            if use_anchor_cross_attn
             else None
         )
         self.norm2 = nn.LayerNorm(hidden_size, elementwise_affine=False, eps=1e-6)
@@ -176,8 +192,23 @@ class DiTBlock(nn.Module):
         self.mlp = Mlp(in_features=hidden_size, hidden_features=mlp_hidden_dim, act_layer=approx_gelu, drop=0)
         if use_adaln:
             self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(hidden_size, 9 * hidden_size, bias=True))
+        if use_anchor_adaln:
+            if use_adaln:
+                raise ValueError("use_anchor_adaln requires condition_injection='prefix'")
+            self.anchor_adaLN_modulation = nn.Sequential(
+                nn.SiLU(),
+                nn.Linear(hidden_size, 6 * hidden_size, bias=True),
+            )
 
-    def forward(self, x, dino_context=None, prefix_token_count=0, adaln_condition=None):
+    def forward(
+        self,
+        x,
+        dino_context=None,
+        prefix_token_count=0,
+        adaln_condition=None,
+        anchor_adaln_condition=None,
+        anchor_cross_attn_context=None,
+    ):
         if self.use_adaln:
             if adaln_condition is None:
                 raise ValueError("adaln_condition is required when condition_injection='adaln'")
@@ -209,10 +240,36 @@ class DiTBlock(nn.Module):
             )
             return x
 
-        x = x + self.attn(self.norm1(x))
+        if self.use_anchor_adaln:
+            if anchor_adaln_condition is None:
+                raise ValueError("anchor_adaln_context is required when anchor AdaLN is enabled")
+            (
+                shift_msa,
+                scale_msa,
+                gate_msa,
+                shift_mlp,
+                scale_mlp,
+                gate_mlp,
+            ) = self.anchor_adaLN_modulation(anchor_adaln_condition).chunk(6, dim=1)
+            x = x + gate_msa.unsqueeze(1) * self.attn(
+                modulate(self.norm1(x), shift_msa.unsqueeze(1), scale_msa.unsqueeze(1))
+            )
+        else:
+            x = x + self.attn(self.norm1(x))
         if self.dino_cross_attn is not None:
             x = self.dino_cross_attn(x, dino_context=dino_context, prefix_token_count=prefix_token_count)
-        x = x + self.mlp(self.norm2(x))
+        if self.anchor_cross_attn is not None:
+            x = self.anchor_cross_attn(
+                x,
+                dino_context=anchor_cross_attn_context,
+                prefix_token_count=prefix_token_count,
+            )
+        if self.use_anchor_adaln:
+            x = x + gate_mlp.unsqueeze(1) * self.mlp(
+                modulate(self.norm2(x), shift_mlp.unsqueeze(1), scale_mlp.unsqueeze(1))
+            )
+        else:
+            x = x + self.mlp(self.norm2(x))
         return x
 
 
@@ -257,6 +314,12 @@ class DiT(nn.Module):
         dino_cross_attn_start_layer=0,
         dino_cross_attn_end_layer=None,
         cfg_null_dino="learnable_token",
+        use_anchor_adaln=False,
+        use_anchor_cross_attn=False,
+        anchor_cross_attn_interval=1,
+        anchor_cross_attn_target="action_tokens",
+        anchor_cross_attn_start_layer=0,
+        anchor_cross_attn_end_layer=None,
     ):
         super().__init__()
 
@@ -275,6 +338,15 @@ class DiT(nn.Module):
             raise ValueError(f"cfg_null_dino must be one of {sorted(VALID_CFG_NULL_DINO)}, got {cfg_null_dino!r}")
         if dino_cross_attn_interval < 1:
             raise ValueError("dino_cross_attn_interval must be >= 1")
+        if use_anchor_adaln and condition_injection != "prefix":
+            raise ValueError("use_anchor_adaln requires condition_injection='prefix'")
+        if anchor_cross_attn_target not in VALID_ANCHOR_CROSS_ATTN_TARGETS:
+            raise ValueError(
+                f"anchor_cross_attn_target must be one of {sorted(VALID_ANCHOR_CROSS_ATTN_TARGETS)}, "
+                f"got {anchor_cross_attn_target!r}"
+            )
+        if anchor_cross_attn_interval < 1:
+            raise ValueError("anchor_cross_attn_interval must be >= 1")
 
         self.token_size = token_size
         self.num_cond_tokens = n_conditon_token
@@ -292,6 +364,14 @@ class DiT(nn.Module):
         self.dino_cross_attn_start_layer = dino_cross_attn_start_layer
         self.dino_cross_attn_end_layer = depth if dino_cross_attn_end_layer is None else dino_cross_attn_end_layer
         self.cfg_null_dino = cfg_null_dino
+        self.use_anchor_adaln = use_anchor_adaln
+        self.use_anchor_cross_attn = use_anchor_cross_attn
+        self.anchor_cross_attn_interval = anchor_cross_attn_interval
+        self.anchor_cross_attn_target = anchor_cross_attn_target
+        self.anchor_cross_attn_start_layer = anchor_cross_attn_start_layer
+        self.anchor_cross_attn_end_layer = (
+            depth if anchor_cross_attn_end_layer is None else anchor_cross_attn_end_layer
+        )
         self.action_token_count = future_action_window_size + past_action_window_size + 1
         self.prefix_token_count = n_conditon_token if condition_injection == "prefix" else 0
 
@@ -311,6 +391,10 @@ class DiT(nn.Module):
         self.adaln_condition = AdaLNCondition(token_size) if condition_injection == "adaln" else None
         if use_dino_cross_attn:
             self.null_dino_token = nn.Parameter(torch.empty(1, 1, token_size))
+        if use_anchor_adaln:
+            self.null_anchor_adaln = nn.Parameter(torch.empty(1, token_size))
+        if use_anchor_cross_attn:
+            self.null_anchor_cross_attn = nn.Parameter(torch.empty(1, 1, token_size))
         scale = token_size**-0.5
 
         # Learnable positional embeddings
@@ -325,6 +409,11 @@ class DiT(nn.Module):
                 and self.dino_cross_attn_start_layer <= layer_idx < self.dino_cross_attn_end_layer
                 and (layer_idx - self.dino_cross_attn_start_layer) % self.dino_cross_attn_interval == 0
             )
+            layer_uses_anchor_cross = (
+                use_anchor_cross_attn
+                and self.anchor_cross_attn_start_layer <= layer_idx < self.anchor_cross_attn_end_layer
+                and (layer_idx - self.anchor_cross_attn_start_layer) % self.anchor_cross_attn_interval == 0
+            )
             self.blocks.append(
                 DiTBlock(
                     token_size,
@@ -333,6 +422,9 @@ class DiT(nn.Module):
                     use_dino_cross_attn=layer_uses_dino,
                     dino_cross_attn_target=dino_cross_attn_target,
                     use_adaln=condition_injection == "adaln",
+                    use_anchor_adaln=use_anchor_adaln,
+                    use_anchor_cross_attn=layer_uses_anchor_cross,
+                    anchor_cross_attn_target=anchor_cross_attn_target,
                 )
             )
         self.final_layer = FinalLayer(token_size, self.out_channels)
@@ -362,6 +454,10 @@ class DiT(nn.Module):
         nn.init.constant_(self.z_embedder.linear.bias, 0)
         if hasattr(self, "null_dino_token"):
             nn.init.normal_(self.null_dino_token, std=0.02)
+        if hasattr(self, "null_anchor_adaln"):
+            nn.init.normal_(self.null_anchor_adaln, std=0.02)
+        if hasattr(self, "null_anchor_cross_attn"):
+            nn.init.normal_(self.null_anchor_cross_attn, std=0.02)
         if self.adaln_condition is not None:
             nn.init.normal_(self.adaln_condition.proj.weight, std=0.02)
             nn.init.constant_(self.adaln_condition.proj.bias, 0)
@@ -369,6 +465,9 @@ class DiT(nn.Module):
             if hasattr(block, "adaLN_modulation"):
                 nn.init.constant_(block.adaLN_modulation[-1].weight, 0)
                 nn.init.constant_(block.adaLN_modulation[-1].bias, 0)
+            if hasattr(block, "anchor_adaLN_modulation"):
+                nn.init.constant_(block.anchor_adaLN_modulation[-1].weight, 0)
+                nn.init.constant_(block.anchor_adaLN_modulation[-1].bias, 0)
 
         # Initialize timestep embedding MLP:
         nn.init.normal_(self.t_embedder.mlp[0].weight, std=0.02)
@@ -384,33 +483,67 @@ class DiT(nn.Module):
             return (torch.rand(batch_size, device=device) < self.class_dropout_prob).long()
         return None
 
-    def apply_condition_dropout(self, z, dino_context=None, force_drop_ids=None):
+    def apply_condition_dropout(
+        self,
+        z,
+        dino_context=None,
+        anchor_adaln_context=None,
+        anchor_cross_attn_context=None,
+        force_drop_ids=None,
+    ):
         drop_ids = self.sample_condition_drop_ids(z.shape[0], z.device, force_drop_ids=force_drop_ids)
         if drop_ids is None:
             if self.use_dino_cross_attn and dino_context is None:
                 raise ValueError("dino_context is required when DINO cross-attention is enabled")
-            return z, dino_context
+            if self.use_anchor_adaln and anchor_adaln_context is None:
+                raise ValueError("anchor_adaln_context is required when anchor AdaLN is enabled")
+            if self.use_anchor_cross_attn and anchor_cross_attn_context is None:
+                raise ValueError("anchor_cross_attn_context is required when anchor cross-attention is enabled")
+            return z, dino_context, anchor_adaln_context, anchor_cross_attn_context
 
         if not hasattr(self.z_embedder, "uncondition"):
             raise ValueError("class_dropout_prob must be > 0 when condition dropout or CFG is used")
 
         dropped_z = self.z_embedder.token_drop(z, force_drop_ids=drop_ids)
-        if not self.use_dino_cross_attn:
-            return dropped_z, dino_context
-        if dino_context is None:
-            raise ValueError("dino_context is required when DINO cross-attention is enabled")
-        if not hasattr(self, "null_dino_token"):
-            raise ValueError("null DINO token is required for strict CFG")
-
-        null_dino = self.null_dino_token.expand(z.shape[0], dino_context.shape[1], -1).to(
-            dtype=dino_context.dtype,
-            device=dino_context.device,
-        )
         drop_mask = drop_ids.to(dtype=torch.bool).view(-1, 1, 1)
-        dropped_dino = torch.where(drop_mask, null_dino, dino_context)
-        return dropped_z, dropped_dino
+        dropped_dino = dino_context
+        if self.use_dino_cross_attn:
+            if dino_context is None:
+                raise ValueError("dino_context is required when DINO cross-attention is enabled")
+            if not hasattr(self, "null_dino_token"):
+                raise ValueError("null DINO token is required for strict CFG")
+            null_dino = self.null_dino_token.expand(z.shape[0], dino_context.shape[1], -1).to(
+                dtype=dino_context.dtype,
+                device=dino_context.device,
+            )
+            dropped_dino = torch.where(drop_mask, null_dino, dino_context)
 
-    def build_cfg_conditions(self, z, dino_context=None):
+        dropped_anchor_adaln = anchor_adaln_context
+        if self.use_anchor_adaln:
+            if anchor_adaln_context is None:
+                raise ValueError("anchor_adaln_context is required when anchor AdaLN is enabled")
+            null_anchor_adaln = self.null_anchor_adaln.expand(z.shape[0], -1).to(
+                dtype=anchor_adaln_context.dtype,
+                device=anchor_adaln_context.device,
+            )
+            dropped_anchor_adaln = torch.where(
+                drop_ids.view(-1, 1).bool(),
+                null_anchor_adaln,
+                anchor_adaln_context,
+            )
+
+        dropped_anchor_cross = anchor_cross_attn_context
+        if self.use_anchor_cross_attn:
+            if anchor_cross_attn_context is None:
+                raise ValueError("anchor_cross_attn_context is required when anchor cross-attention is enabled")
+            null_anchor_cross = self.null_anchor_cross_attn.expand(
+                z.shape[0], anchor_cross_attn_context.shape[1], -1
+            ).to(dtype=anchor_cross_attn_context.dtype, device=anchor_cross_attn_context.device)
+            dropped_anchor_cross = torch.where(drop_mask, null_anchor_cross, anchor_cross_attn_context)
+
+        return dropped_z, dropped_dino, dropped_anchor_adaln, dropped_anchor_cross
+
+    def build_cfg_conditions(self, z, dino_context=None, anchor_adaln_context=None, anchor_cross_attn_context=None):
         if not hasattr(self.z_embedder, "uncondition"):
             raise ValueError("class_dropout_prob must be > 0 for classifier-free guidance")
         cond_z = z
@@ -420,20 +553,49 @@ class DiT(nn.Module):
         )
         combined_z = torch.cat([cond_z, uncond_z], dim=0)
 
-        if not self.use_dino_cross_attn:
-            return combined_z, None
-        if dino_context is None:
-            raise ValueError("dino_context is required when DINO cross-attention is enabled")
-        if not hasattr(self, "null_dino_token"):
-            raise ValueError("null DINO token is required for strict CFG")
-        null_dino = self.null_dino_token.expand(z.shape[0], dino_context.shape[1], -1).to(
-            dtype=dino_context.dtype,
-            device=dino_context.device,
-        )
-        combined_dino = torch.cat([dino_context, null_dino], dim=0)
-        return combined_z, combined_dino
+        combined_dino = None
+        if self.use_dino_cross_attn:
+            if dino_context is None:
+                raise ValueError("dino_context is required when DINO cross-attention is enabled")
+            if not hasattr(self, "null_dino_token"):
+                raise ValueError("null DINO token is required for strict CFG")
+            null_dino = self.null_dino_token.expand(z.shape[0], dino_context.shape[1], -1).to(
+                dtype=dino_context.dtype,
+                device=dino_context.device,
+            )
+            combined_dino = torch.cat([dino_context, null_dino], dim=0)
 
-    def forward(self, x, t, z, dino_context=None, force_drop_ids=None):
+        combined_anchor_adaln = None
+        if self.use_anchor_adaln:
+            if anchor_adaln_context is None:
+                raise ValueError("anchor_adaln_context is required when anchor AdaLN is enabled")
+            null_anchor_adaln = self.null_anchor_adaln.expand(z.shape[0], -1).to(
+                dtype=anchor_adaln_context.dtype,
+                device=anchor_adaln_context.device,
+            )
+            combined_anchor_adaln = torch.cat([anchor_adaln_context, null_anchor_adaln], dim=0)
+
+        combined_anchor_cross = None
+        if self.use_anchor_cross_attn:
+            if anchor_cross_attn_context is None:
+                raise ValueError("anchor_cross_attn_context is required when anchor cross-attention is enabled")
+            null_anchor_cross = self.null_anchor_cross_attn.expand(
+                z.shape[0], anchor_cross_attn_context.shape[1], -1
+            ).to(dtype=anchor_cross_attn_context.dtype, device=anchor_cross_attn_context.device)
+            combined_anchor_cross = torch.cat([anchor_cross_attn_context, null_anchor_cross], dim=0)
+
+        return combined_z, combined_dino, combined_anchor_adaln, combined_anchor_cross
+
+    def forward(
+        self,
+        x,
+        t,
+        z,
+        dino_context=None,
+        anchor_adaln_context=None,
+        anchor_cross_attn_context=None,
+        force_drop_ids=None,
+    ):
         """
         Forward pass of DiT.
         history: (B, H, D) tensor of action history # not used now
@@ -443,9 +605,11 @@ class DiT(nn.Module):
         """
         x = self.x_embedder(x)  # (N, T, D)
         t = self.t_embedder(t)  # (N, D)
-        z, dino_context = self.apply_condition_dropout(
+        z, dino_context, anchor_adaln_context, anchor_cross_attn_context = self.apply_condition_dropout(
             z,
             dino_context=dino_context,
+            anchor_adaln_context=anchor_adaln_context,
+            anchor_cross_attn_context=anchor_cross_attn_context,
             force_drop_ids=force_drop_ids,
         )
 
@@ -466,11 +630,22 @@ class DiT(nn.Module):
                 dino_context=dino_context,
                 prefix_token_count=self.prefix_token_count,
                 adaln_condition=adaln_condition,
+                anchor_adaln_condition=anchor_adaln_context,
+                anchor_cross_attn_context=anchor_cross_attn_context,
             )  # (N, T+64, D)
         x = self.final_layer(x)  # (N, T+64, out_channels)
         return x[:, self.prefix_token_count :, :]  # (N, T, C)
 
-    def forward_with_cfg(self, x, t, z, cfg_scale, dino_context=None):
+    def forward_with_cfg(
+        self,
+        x,
+        t,
+        z,
+        cfg_scale,
+        dino_context=None,
+        anchor_adaln_context=None,
+        anchor_cross_attn_context=None,
+    ):
         """
         Forward pass of Diffusion, but also batches the unconditional forward pass for classifier-free guidance.
         """
@@ -478,13 +653,20 @@ class DiT(nn.Module):
         # https://github.com/openai/glide-text2im/blob/main/notebooks/text2im.ipynb
         combined_x = torch.cat([x, x], dim=0).to(next(self.x_embedder.parameters()).dtype)
         combined_t = torch.cat([t, t], dim=0)
-        combined_z, combined_dino = self.build_cfg_conditions(z, dino_context=dino_context)
+        combined_z, combined_dino, combined_anchor_adaln, combined_anchor_cross = self.build_cfg_conditions(
+            z,
+            dino_context=dino_context,
+            anchor_adaln_context=anchor_adaln_context,
+            anchor_cross_attn_context=anchor_cross_attn_context,
+        )
         force_keep = torch.zeros(combined_z.shape[0], device=combined_z.device, dtype=torch.long)
         model_out = self.forward(
             combined_x,
             combined_t,
             combined_z,
             dino_context=combined_dino,
+            anchor_adaln_context=combined_anchor_adaln,
+            anchor_cross_attn_context=combined_anchor_cross,
             force_drop_ids=force_keep,
         )
         eps, rest = model_out[:, :, : self.in_channels], model_out[:, :, self.in_channels :]
@@ -547,13 +729,14 @@ class CrossAttention(nn.Module):
 
 
 class DinoCrossAttention(nn.Module):
-    def __init__(self, hidden_size, num_heads, target="action_tokens", **block_kwargs):
+    def __init__(self, hidden_size, num_heads, target="action_tokens", context_name="dino_context", **block_kwargs):
         super().__init__()
         if target not in VALID_DINO_CROSS_ATTN_TARGETS:
             raise ValueError(
                 f"dino_cross_attn_target must be one of {sorted(VALID_DINO_CROSS_ATTN_TARGETS)}, got {target!r}"
             )
         self.target = target
+        self.context_name = context_name
         self.norm = nn.LayerNorm(hidden_size, elementwise_affine=False, eps=1e-6)
         self.attention = CrossAttention(hidden_size, num_heads=num_heads, **block_kwargs)
 
@@ -567,7 +750,7 @@ class DinoCrossAttention(nn.Module):
         gate=None,
     ):
         if dino_context is None:
-            raise ValueError("dino_context is required when DINO cross-attention is enabled")
+            raise ValueError(f"{self.context_name} is required when cross-attention is enabled")
 
         target_start = 0 if self.target == "all_tokens" else prefix_token_count
         if target_start < 0 or target_start > x.shape[1]:

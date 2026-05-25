@@ -73,8 +73,11 @@ class InternVLA_M1(baseframework):
         self.action_model = get_action_model(config=self.config)
         self.use_dino_cross_attn = getattr(self.config.framework.action_model, "use_dino_cross_attn", False)
         self.dino_encoder = get_dino_model(
+            dino_version=getattr(self.config.framework.dino, "dino_version", "dinov2"),
             backone_name=getattr(self.config.framework.dino, "dino_backbone", "dinov2_vits14"),
-            load_pretrained=not self.load_plan.skip_dino_base,
+            image_size=getattr(self.config.framework.dino, "image_size", None),
+            load_pretrained=getattr(self.config.framework.dino, "load_pretrained", True)
+            and not self.load_plan.skip_dino_base,
         )
         self.dino_pro = nn.Linear(
             in_features=self.dino_encoder.num_channels,
@@ -88,6 +91,7 @@ class InternVLA_M1(baseframework):
 
         self.future_action_window_size = config.framework.action_model.future_action_window_size
         self.past_action_window_size = config.framework.action_model.past_action_window_size
+        self._validate_contact_anchor_bridge_variant()
 
     def _build_action_condition(self, qwenvl_hidden_states, dino_features, batch_size):
         dino_tokens = dino_features.reshape(batch_size, -1, dino_features.shape[-1])
@@ -140,31 +144,112 @@ class InternVLA_M1(baseframework):
             targets[key] = tensor
         return targets
 
+    def _get_anchor_loss_weight(self) -> float:
+        framework_cfg = getattr(self.config, "framework", None)
+        bridge_cfg = getattr(framework_cfg, "contact_anchor_bridge", None)
+        weight = float(getattr(bridge_cfg, "anchor_loss_weight", 1.0)) if bridge_cfg is not None else 1.0
+        if weight < 0.0:
+            raise ValueError(f"contact_anchor_bridge.anchor_loss_weight must be >= 0, got {weight}")
+        return weight
+
+    def _combine_action_and_anchor_losses(
+        self,
+        action_loss: torch.Tensor,
+        anchor_loss_dict: dict[str, torch.Tensor],
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        if not anchor_loss_dict:
+            return action_loss, anchor_loss_dict
+        anchor_loss_weight = self._get_anchor_loss_weight()
+        weighted_anchor_loss = anchor_loss_dict["anchor_loss"].to(dtype=action_loss.dtype) * anchor_loss_weight
+        weighted_anchor_loss = weighted_anchor_loss.to(device=action_loss.device)
+        metric_dict = dict(anchor_loss_dict)
+        metric_dict["anchor_weighted_loss"] = weighted_anchor_loss.detach()
+        metric_dict["anchor_loss_weight"] = torch.as_tensor(
+            anchor_loss_weight,
+            device=action_loss.device,
+            dtype=action_loss.dtype,
+        )
+        return action_loss + weighted_anchor_loss, metric_dict
+
+    def _validate_contact_anchor_bridge_variant(self) -> None:
+        if self.contact_anchor_bridge is None:
+            return
+        variant = self.contact_anchor_bridge.injection_variant
+        if variant == "replace":
+            num_anchor_queries = self.contact_anchor_bridge.num_anchor_queries
+            num_cond_tokens = getattr(self.action_model.net, "num_cond_tokens", None)
+            if num_cond_tokens is None:
+                raise ValueError("replace Anchor Bridge requires action_model.net.num_cond_tokens")
+            if num_anchor_queries != num_cond_tokens:
+                raise ValueError(
+                    "replace Anchor Bridge requires "
+                    f"num_anchor_queries={num_anchor_queries} to match num_cond_tokens={num_cond_tokens}"
+                )
+            return
+        if variant == "adaln":
+            if not getattr(self.action_model.net, "use_anchor_adaln", False):
+                raise ValueError("contact_anchor_bridge.injection_variant='adaln' requires use_anchor_adaln=True")
+            return
+        if variant == "cross_attn":
+            if not getattr(self.action_model.net, "use_anchor_cross_attn", False):
+                raise ValueError(
+                    "contact_anchor_bridge.injection_variant='cross_attn' requires use_anchor_cross_attn=True"
+                )
+            return
+        raise ValueError(f"Unsupported contact_anchor_bridge.injection_variant={variant!r}")
+
+    def _route_contact_anchor_tokens(
+        self,
+        action_condition: torch.Tensor,
+        anchor_tokens: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        variant = self.contact_anchor_bridge.injection_variant
+        if variant == "replace":
+            return anchor_tokens, {}
+        if variant == "adaln":
+            return action_condition, {"anchor_adaln_context": anchor_tokens.mean(dim=1)}
+        if variant == "cross_attn":
+            return action_condition, {"anchor_cross_attn_context": anchor_tokens}
+        raise ValueError(f"Unsupported contact_anchor_bridge.injection_variant={variant!r}")
+
     def _apply_contact_anchor_bridge(
         self,
         action_condition: torch.Tensor,
         examples: List[dict],
-    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        dino_context: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, torch.Tensor]]:
         if self.contact_anchor_bridge is None:
-            return action_condition, {}
+            return action_condition, {}, {}
+        self._validate_contact_anchor_bridge_variant()
         states = self._build_state_tensor(examples, device=action_condition.device, dtype=action_condition.dtype)
-        anchor_condition, anchor_predictions = self.contact_anchor_bridge(action_condition, states)
+        anchor_tokens, anchor_predictions = self.contact_anchor_bridge(
+            action_condition,
+            states,
+            dino_context=dino_context,
+        )
         anchor_targets = self._build_anchor_targets(examples, device=action_condition.device)
         anchor_losses = self.contact_anchor_bridge.loss(anchor_predictions, anchor_targets)
-        return anchor_condition, anchor_losses
+        routed_condition, action_kwargs = self._route_contact_anchor_tokens(action_condition, anchor_tokens)
+        return routed_condition, action_kwargs, anchor_losses
 
     def _apply_contact_anchor_bridge_for_inference(
         self,
         action_condition: torch.Tensor,
         states,
-    ) -> torch.Tensor:
+        dino_context: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         if self.contact_anchor_bridge is None:
-            return action_condition
+            return action_condition, {}
+        self._validate_contact_anchor_bridge_variant()
         if states is None:
             raise KeyError("Contact Anchor Bridge inference requires `batch_states` or `states`.")
         state_tensor = torch.as_tensor(np.asarray(states), device=action_condition.device, dtype=action_condition.dtype)
-        anchor_condition, _ = self.contact_anchor_bridge(action_condition, state_tensor)
-        return anchor_condition
+        anchor_tokens, _ = self.contact_anchor_bridge(
+            action_condition,
+            state_tensor,
+            dino_context=dino_context,
+        )
+        return self._route_contact_anchor_tokens(action_condition, anchor_tokens)
 
     def forward(
         self,
@@ -216,7 +301,11 @@ class InternVLA_M1(baseframework):
             dino_features,
             batch_size=B,
         )
-        action_condition, anchor_loss_dict = self._apply_contact_anchor_bridge(action_condition, examples)
+        action_condition, anchor_action_kwargs, anchor_loss_dict = self._apply_contact_anchor_bridge(
+            action_condition,
+            examples,
+            dino_context=dino_context,
+        )
 
         # Step 4: Action Expert Forward and Loss
         # here is a tips to accelerate training speed, by repeating each sample for several times @ref to CogACT
@@ -233,12 +322,17 @@ class InternVLA_M1(baseframework):
         )  # [repeated_diffusion_steps*B, T, D_action]
         if dino_context is not None:
             dino_context = dino_context.repeat(repeated_diffusion_steps, 1, 1)
+        anchor_action_kwargs = {
+            key: value.repeat(repeated_diffusion_steps, *([1] * (value.ndim - 1)))
+            for key, value in anchor_action_kwargs.items()
+        }
 
         # DiT noise add and predict
         noise_pred, noise, timestep = self.action_model(
             actions_repeated,
             action_condition,
             dino_context=dino_context,
+            **anchor_action_kwargs,
         )
 
         # perdition loss
@@ -250,8 +344,7 @@ class InternVLA_M1(baseframework):
             action_loss = self.action_model.loss(noise_pred, noise)
 
         action_dit_loss = action_loss
-        if anchor_loss_dict:
-            action_loss = action_loss + anchor_loss_dict["anchor_loss"].to(dtype=action_loss.dtype)
+        action_loss, anchor_loss_dict = self._combine_action_and_anchor_losses(action_loss, anchor_loss_dict)
 
         output = {"action_loss": action_loss, "action_dit_loss": action_dit_loss.detach()}
         output.update(anchor_loss_dict)
@@ -321,9 +414,10 @@ class InternVLA_M1(baseframework):
                 batch_size=B,
             )
             states = kwargs.get("batch_states", kwargs.get("states", None))
-            action_condition_feature = self._apply_contact_anchor_bridge_for_inference(
+            action_condition_feature, anchor_action_kwargs = self._apply_contact_anchor_bridge_for_inference(
                 action_condition_feature,
                 states=states,
+                dino_context=dino_context,
             )
 
             using_cfg = cfg_scale > 1.0
@@ -347,10 +441,15 @@ class InternVLA_M1(baseframework):
                     z=action_condition_feature,
                     dino_context=dino_context,
                     cfg_scale=cfg_scale,
+                    **anchor_action_kwargs,
                 )
                 sample_fn = self.action_model.net.forward_with_cfg
             else:
-                model_kwargs = dict(z=action_condition_feature, dino_context=dino_context)
+                model_kwargs = dict(
+                    z=action_condition_feature,
+                    dino_context=dino_context,
+                    **anchor_action_kwargs,
+                )
                 sample_fn = self.action_model.net.forward
 
             # DDIM Sampling
