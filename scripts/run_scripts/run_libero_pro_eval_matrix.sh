@@ -10,7 +10,8 @@ libero_home="${LIBERO_HOME:-/public/home/chenglongyan/workspace/LIBERO-PRO}"
 libero_config_path="${LIBERO_CONFIG_PATH:-${libero_home}/libero}"
 
 ckpt_path="${CKPT_PATH:-}"
-gpu_id="${GPU_ID:-0}"
+gpu_id="${GPU_ID:-}"
+initial_cuda_visible_devices="${CUDA_VISIBLE_DEVICES:-}"
 port="${PORT:-13000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
 save_videos="${SAVE_VIDEOS:-0}"
@@ -76,6 +77,8 @@ fi
   echo "libero_config_path=${libero_config_path}"
   echo "ckpt_path=${ckpt_path}"
   echo "gpu_id=${gpu_id}"
+  echo "initial_cuda_visible_devices=${initial_cuda_visible_devices}"
+  echo "effective_cuda_visible_devices=${gpu_id:-${initial_cuda_visible_devices}}"
   echo "port=${port}"
   echo "num_trials_per_task=${num_trials_per_task}"
   echo "save_videos=${save_videos}"
@@ -164,11 +167,19 @@ assert_port_free "${port}"
 server_log="${log_root}/server.log"
 server_pid=""
 if [[ "${action_source}" == "policy" ]]; then
-  CUDA_VISIBLE_DEVICES="${gpu_id}" "${internvla_python}" deployment/model_server/server_policy_M1.py \
-    --ckpt_path "${ckpt_path}" \
-    --port "${port}" \
-    --use_bf16 \
-    >"${server_log}" 2>&1 &
+  if [[ -n "${gpu_id}" ]]; then
+    CUDA_VISIBLE_DEVICES="${gpu_id}" "${internvla_python}" deployment/model_server/server_policy_M1.py \
+      --ckpt_path "${ckpt_path}" \
+      --port "${port}" \
+      --use_bf16 \
+      >"${server_log}" 2>&1 &
+  else
+    "${internvla_python}" deployment/model_server/server_policy_M1.py \
+      --ckpt_path "${ckpt_path}" \
+      --port "${port}" \
+      --use_bf16 \
+      >"${server_log}" 2>&1 &
+  fi
   server_pid="$!"
 else
   echo "ACTION_SOURCE=${action_source}; skipping policy server startup" >"${server_log}"
@@ -201,7 +212,26 @@ run_client() {
   fi
   mkdir -p "${out_dir}"
   if [[ "${eval_client}" == "single" ]]; then
-    CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero.py \
+    local client_cmd=(
+      "${libero_python}" examples/LIBERO/eval_libero.py
+      --args.pretrained-path "${ckpt_path}"
+      --args.host 127.0.0.1
+      --args.port "${port}"
+      --args.task-suite-name "${suite}"
+      --args.num-trials-per-task "${num_trials_per_task}"
+      --args.task-ids "${task_ids_arg}"
+      "${video_arg}"
+      "${recreate_env_arg}"
+      --args.video-out-path "${out_dir}"
+    )
+    if [[ -n "${gpu_id}" ]]; then
+      CUDA_VISIBLE_DEVICES="${gpu_id}" "${client_cmd[@]}" >"${client_log}" 2>&1
+    else
+      "${client_cmd[@]}" >"${client_log}" 2>&1
+    fi
+  elif [[ "${eval_client}" == "batched" ]]; then
+    local client_cmd=(
+      "${libero_python}" examples/LIBERO/eval_libero_batched.py
       --args.pretrained-path "${ckpt_path}" \
       --args.host 127.0.0.1 \
       --args.port "${port}" \
@@ -209,24 +239,17 @@ run_client() {
       --args.num-trials-per-task "${num_trials_per_task}" \
       --args.task-ids "${task_ids_arg}" \
       "${video_arg}" \
-      "${recreate_env_arg}" \
-      --args.video-out-path "${out_dir}" \
-      >"${client_log}" 2>&1
-  elif [[ "${eval_client}" == "batched" ]]; then
-    CUDA_VISIBLE_DEVICES="${gpu_id}" "${libero_python}" examples/LIBERO/eval_libero_batched.py \
-      --args.pretrained-path "${ckpt_path}" \
-      --args.host 127.0.0.1 \
-      --args.port "${port}" \
-      --args.task-suite-name "${suite}" \
-      --args.num-trials-per-task "${num_trials_per_task}" \
       --args.parallel-envs "${parallel_envs}" \
-      --args.task-ids "${task_ids_arg}" \
       --args.action-source "${action_source}" \
       --args.action-trace-dir "${action_trace_dir}" \
       --args.replay-action-dir "${replay_action_dir}" \
-      "${video_arg}" \
-      --args.video-out-path "${out_dir}" \
-      >"${client_log}" 2>&1
+      --args.video-out-path "${out_dir}"
+    )
+    if [[ -n "${gpu_id}" ]]; then
+      CUDA_VISIBLE_DEVICES="${gpu_id}" "${client_cmd[@]}" >"${client_log}" 2>&1
+    else
+      "${client_cmd[@]}" >"${client_log}" 2>&1
+    fi
   else
     echo "Unsupported EVAL_CLIENT=${eval_client}; expected single or batched" >&2
     exit 1
