@@ -228,3 +228,54 @@ def test_anchorvla_full_matrix_runner_dry_run_writes_worker_plan(tmp_path, exper
     plan = (result_root / "anchorvla_worker_plan.tsv").read_text().splitlines()
     assert len(plan) == 5
     assert plan[1].startswith("goal\t0\t15000\t")
+
+
+def test_anchorvla_full_matrix_workers_preserve_slurm_visible_gpu_list(tmp_path):
+    main_repo_root = tmp_path / "AnchorVLA"
+    experiment = "anchorvla_replace_4suite_run"
+    _prepare_anchorvla_experiment(main_repo_root, experiment, (30000,))
+    result_root = tmp_path / "anchorvla_eval"
+    libero_home = tmp_path / "LIBERO-PRO"
+    (libero_home / "libero").mkdir(parents=True)
+
+    env = {
+        **os.environ,
+        "REPO_ROOT": str(REPO_ROOT),
+        "MAIN_REPO_ROOT": str(main_repo_root),
+        "INTERNVLA_PYTHON": sys.executable,
+        "LIBERO_PYTHON": sys.executable,
+        "LIBERO_HOME": str(libero_home),
+        "LIBERO_CONFIG_PATH": str(libero_home / "libero"),
+        "ANCHORVLA_EXPERIMENT": experiment,
+        "ANCHORVLA_STEP": "30000",
+        "CUDA_VISIBLE_DEVICES": "4,5,6,7",
+        "ACTION_SOURCE": "dummy",
+        "TASK_SHARD_IDS": "0",
+        "SUITES_MODE": "all",
+        "NUM_TRIALS_PER_TASK": "1",
+        "DRY_RUN": "0",
+        "WORKER_DRY_RUN": "1",
+        "SKIP_SUMMARY": "1",
+        "RESULT_ROOT": str(result_root),
+    }
+
+    subprocess.run(
+        ["bash", "scripts/run_scripts/run_libero_pro_anchorvla_full_matrix.sh"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    expected_devices = {
+        "goal": "4",
+        "spatial": "5",
+        "object": "6",
+        "long": "7",
+    }
+    for worker, device in expected_devices.items():
+        manifest = (result_root / worker / "manifest.txt").read_text()
+        assert "gpu_id=" in manifest
+        assert f"initial_cuda_visible_devices={device}" in manifest
+        assert f"effective_cuda_visible_devices={device}" in manifest

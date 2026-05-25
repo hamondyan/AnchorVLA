@@ -16,6 +16,8 @@ task_shard_ids="${TASK_SHARD_IDS:-0,1,2,3,4,5,6,7,8,9}"
 save_videos="${SAVE_VIDEOS:-0}"
 base_port="${BASE_PORT:-15000}"
 suites_mode="${SUITES_MODE:-all}"
+worker_dry_run="${WORKER_DRY_RUN:-0}"
+skip_summary="${SKIP_SUMMARY:-0}"
 run_id="${EVAL_RUN_ID:-anchorvla_libero_pro_${anchorvla_experiment}_steps_${anchorvla_step}_${SLURM_JOB_ID:-manual}}"
 result_root="${RESULT_ROOT:-${main_repo_root}/results/libero_pro/${run_id}}"
 log_root="${LOG_ROOT:-${result_root}/logs}"
@@ -62,6 +64,8 @@ PY
   echo "save_videos=${save_videos}"
   echo "base_port=${base_port}"
   echo "suites_mode=${suites_mode}"
+  echo "worker_dry_run=${worker_dry_run}"
+  echo "skip_summary=${skip_summary}"
 } | tee "${result_root}/manifest.txt"
 
 plan_path="${result_root}/anchorvla_worker_plan.tsv"
@@ -89,13 +93,23 @@ while IFS=$'\t' read -r worker gpu port checkpoint suites; do
     continue
   fi
   (
+    worker_cuda_visible_devices="${gpu}"
+    if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+      IFS=',' read -r -a visible_devices <<< "${CUDA_VISIBLE_DEVICES}"
+      if (( gpu >= ${#visible_devices[@]} )); then
+        echo "Worker ${worker} requested GPU index ${gpu}, but CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES}" >&2
+        exit 1
+      fi
+      worker_cuda_visible_devices="${visible_devices[${gpu}]}"
+    fi
     export REPO_ROOT="${repo_root}"
     export INTERNVLA_PYTHON="${internvla_python}"
     export LIBERO_PYTHON="${libero_python}"
     export LIBERO_HOME="${libero_home}"
     export LIBERO_CONFIG_PATH="${libero_config_path}"
     export CKPT_PATH="${checkpoint}"
-    export GPU_ID="${gpu}"
+    export CUDA_VISIBLE_DEVICES="${worker_cuda_visible_devices}"
+    unset GPU_ID
     export PORT="${port}"
     export NUM_TRIALS_PER_TASK="${num_trials_per_task}"
     export SAVE_VIDEOS="${save_videos}"
@@ -107,6 +121,7 @@ while IFS=$'\t' read -r worker gpu port checkpoint suites; do
     export EVAL_RUN_ID="${run_id}_${worker}"
     export RESULT_ROOT="${result_root}/${worker}"
     export LOG_ROOT="${log_root}/${worker}"
+    export DRY_RUN="${worker_dry_run}"
     bash scripts/run_scripts/run_libero_pro_eval_matrix.sh
   ) >"${log_root}/${worker}.worker.log" 2>&1 &
   pids+=("$!")
@@ -125,6 +140,12 @@ while IFS=$'\t' read -r worker _gpu _port _checkpoint _suites; do
     status=1
   fi
 done <"${plan_path}"
+
+if [[ "${skip_summary}" == "1" ]]; then
+  echo "SKIP_SUMMARY=1, not aggregating AnchorVLA LIBERO-Pro worker results." | tee -a "${result_root}/manifest.txt"
+  echo "end_time=$(date --iso-8601=seconds)" | tee -a "${result_root}/manifest.txt"
+  exit "${status}"
+fi
 
 "${libero_python}" - "${result_root}" "${num_trials_per_task}" "${task_shard_ids}" "${anchorvla_experiment}" "${anchorvla_step}" <<'PY'
 import csv
