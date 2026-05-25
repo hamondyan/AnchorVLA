@@ -103,6 +103,13 @@ def eval_libero_batched(args: Args) -> None:
         list(partition_trial_indices(args.num_trials_per_task, args.parallel_envs)),
         desc=f"task {task_id} batches",
     ):
+        batch_start_time = time.time()
+        logging.info(
+            "Starting trial batch task_id=%s episodes=%s batch_size=%s",
+            task_id,
+            list(trial_batch),
+            len(trial_batch),
+        )
         slots = _create_slots(
             task=task,
             task_description=task_description,
@@ -111,6 +118,7 @@ def eval_libero_batched(args: Args) -> None:
             seed=args.seed,
             model=model,
         )
+        logging.info("Created %s slots in %.3fs", len(slots), time.time() - batch_start_time)
         try:
             _run_slot_batch(
                 slots=slots,
@@ -130,6 +138,12 @@ def eval_libero_batched(args: Args) -> None:
                     f"Episode {slot.episode_idx}: success={slot.success}; "
                     f"total={total_successes}/{total_episodes}"
                 )
+            logging.info(
+                "Finished trial batch task_id=%s episodes=%s duration=%.3fs",
+                task_id,
+                list(trial_batch),
+                time.time() - batch_start_time,
+            )
         finally:
             for slot in slots:
                 slot.env.close()
@@ -156,7 +170,11 @@ def eval_libero_batched(args: Args) -> None:
 
 def _create_slots(task, task_description, initial_states, trial_batch, seed, model):
     slots = []
+    diag_enabled = _batched_diag_enabled()
+    slot_log_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_SLOT_INTERVAL", 10)
+    create_start_time = time.time()
     for slot_id, episode_idx in enumerate(trial_batch):
+        slot_start_time = time.time()
         env, resolved_task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, seed)
         if resolved_task_description != task_description:
             task_description = resolved_task_description
@@ -172,20 +190,60 @@ def _create_slots(task, task_description, initial_states, trial_batch, seed, mod
                 obs=obs,
             )
         )
+        if diag_enabled and ((slot_id + 1) % slot_log_interval == 0 or slot_id + 1 == len(trial_batch)):
+            logging.info(
+                "Created slot %s/%s episode=%s slot_time=%.3fs total_create_time=%.3fs",
+                slot_id + 1,
+                len(trial_batch),
+                episode_idx,
+                time.time() - slot_start_time,
+                time.time() - create_start_time,
+            )
     return slots
 
 
 def _run_slot_batch(slots, model, max_steps, num_steps_wait, save_videos):
+    diag_enabled = _batched_diag_enabled()
+    diag_infer_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_INFER_INTERVAL", 25)
+    slot_log_interval = _batched_diag_positive_int("LIBERO_BATCHED_DIAG_SLOT_INTERVAL", 10)
+    batch_start_time = time.time()
+    env_step_seconds = 0.0
+    infer_seconds = 0.0
+    infer_calls = 0
+    loop_idx = 0
+    logging.info(
+        "Running slot batch size=%s max_steps=%s num_steps_wait=%s",
+        len(slots),
+        max_steps,
+        num_steps_wait,
+    )
     while any(not slot.done and slot.t < max_steps + num_steps_wait for slot in slots):
+        loop_idx += 1
+        wait_steps = 0
         for slot in slots:
             if slot.done or slot.t >= max_steps + num_steps_wait:
                 continue
             if slot.t < num_steps_wait:
+                wait_step_start = time.time()
                 slot.obs, reward, done, info = slot.env.step(LIBERO_DUMMY_ACTION)
+                env_step_seconds += time.time() - wait_step_start
                 slot.t += 1
+                wait_steps += 1
                 if done:
                     slot.done = True
                     slot.success = True
+                if diag_enabled and (
+                    wait_steps % slot_log_interval == 0 or wait_steps == len(slots)
+                ):
+                    logging.info(
+                        "Wait-step progress loop=%s stepped=%s/%s done=%s env_step_seconds=%.3f elapsed=%.3f",
+                        loop_idx,
+                        wait_steps,
+                        len(slots),
+                        sum(slot.done for slot in slots),
+                        env_step_seconds,
+                        time.time() - batch_start_time,
+                    )
                 continue
 
         active_slots = [
@@ -220,9 +278,27 @@ def _run_slot_batch(slots, model, max_steps, num_steps_wait, save_videos):
 
         start_time = time.time()
         responses = model.step_many(slot_inputs)
-        logging.debug(f"Batched inference B={len(slot_inputs)} time={time.time() - start_time:.3f}s")
+        infer_elapsed = time.time() - start_time
+        infer_seconds += infer_elapsed
+        infer_calls += 1
+        logging.debug(f"Batched inference B={len(slot_inputs)} time={infer_elapsed:.3f}s")
+        if diag_enabled and (infer_calls <= 3 or infer_calls % diag_infer_interval == 0):
+            logging.info(
+                "Batched inference call=%s B=%s time=%.3fs infer_seconds=%.3f env_step_seconds=%.3f "
+                "done=%s t_range=%s step_range=%s elapsed=%.3f",
+                infer_calls,
+                len(slot_inputs),
+                infer_elapsed,
+                infer_seconds,
+                env_step_seconds,
+                sum(slot.done for slot in slots),
+                _slot_range(slots, "t"),
+                _slot_range(slots, "step"),
+                time.time() - batch_start_time,
+            )
         response_by_slot = {response["slot_id"]: response for response in responses}
 
+        action_steps = 0
         for slot in active_slots:
             raw_action = response_by_slot[slot.slot_id]["raw_action"]
             world_vector_delta = np.asarray(raw_action.get("world_vector"), dtype=np.float32).reshape(-1)
@@ -237,12 +313,54 @@ def _run_slot_batch(slots, model, max_steps, num_steps_wait, save_videos):
             gripper = _binarize_gripper_open(open_gripper)
             delta_action = np.concatenate([world_vector_delta, rotation_delta, gripper], axis=0)
             slot.full_actions.append(delta_action)
+            action_step_start = time.time()
             slot.obs, reward, done, info = slot.env.step(delta_action.tolist())
+            env_step_seconds += time.time() - action_step_start
             slot.t += 1
             slot.step += 1
+            action_steps += 1
             if done:
                 slot.done = True
                 slot.success = True
+            if diag_enabled and (
+                action_steps % slot_log_interval == 0 or action_steps == len(active_slots)
+            ):
+                logging.info(
+                    "Action-step progress loop=%s stepped=%s/%s done=%s env_step_seconds=%.3f elapsed=%.3f",
+                    loop_idx,
+                    action_steps,
+                    len(active_slots),
+                    sum(slot.done for slot in slots),
+                    env_step_seconds,
+                    time.time() - batch_start_time,
+                )
+    logging.info(
+        "Completed slot batch size=%s duration=%.3fs infer_calls=%s infer_seconds=%.3f env_step_seconds=%.3f",
+        len(slots),
+        time.time() - batch_start_time,
+        infer_calls,
+        infer_seconds,
+        env_step_seconds,
+    )
+
+
+def _batched_diag_enabled() -> bool:
+    return os.environ.get("LIBERO_BATCHED_DIAG", "0") == "1"
+
+
+def _batched_diag_positive_int(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    parsed = int(value)
+    if parsed <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return parsed
+
+
+def _slot_range(slots, attr: str) -> tuple[int, int]:
+    values = [int(getattr(slot, attr)) for slot in slots]
+    return min(values), max(values)
 
 
 def _save_slot_artifacts(slot: EnvSlot, video_out_path: str, save_videos: bool) -> None:
