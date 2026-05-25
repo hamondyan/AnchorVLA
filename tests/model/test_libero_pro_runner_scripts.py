@@ -1,6 +1,9 @@
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +27,13 @@ def _prepare_pretrained_ckpts(root: Path) -> None:
         )
 
 
+def _prepare_anchorvla_experiment(root: Path, name: str, steps: tuple[int, ...]) -> Path:
+    experiment_dir = root / "playground" / "Checkpoints" / name
+    for step in steps:
+        _touch(experiment_dir / "checkpoints" / f"steps_{step}_pytorch_model.pt")
+    return experiment_dir
+
+
 def test_eval_matrix_dry_run_records_task_shard_ids(tmp_path):
     ckpt_path = tmp_path / "fake.pt"
     _touch(ckpt_path)
@@ -32,7 +42,7 @@ def test_eval_matrix_dry_run_records_task_shard_ids(tmp_path):
     env = {
         **os.environ,
         "REPO_ROOT": str(REPO_ROOT),
-        "INTERNVLA_PYTHON": "/bin/true",
+        "INTERNVLA_PYTHON": sys.executable,
         "LIBERO_PYTHON": "/bin/true",
         "LIBERO_HOME": str(tmp_path / "LIBERO-PRO"),
         "CKPT_PATH": str(ckpt_path),
@@ -64,7 +74,7 @@ def test_matched_pretrained_runner_dry_run_writes_four_worker_plan(tmp_path):
         **os.environ,
         "REPO_ROOT": str(REPO_ROOT),
         "MAIN_REPO_ROOT": str(main_repo_root),
-        "INTERNVLA_PYTHON": "/bin/true",
+        "INTERNVLA_PYTHON": sys.executable,
         "LIBERO_PYTHON": "/bin/true",
         "LIBERO_HOME": str(tmp_path / "LIBERO-PRO"),
         "DRY_RUN": "1",
@@ -92,3 +102,92 @@ def test_matched_pretrained_runner_dry_run_writes_four_worker_plan(tmp_path):
         "libero_object_lan,libero_object_object,libero_object_swap,libero_object_task,libero_object_env"
     )
     assert plan[4].endswith("libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env")
+
+
+def test_anchorvla_plan_discovers_only_checkpoints_at_or_after_min_step(tmp_path):
+    from examples.LIBERO.anchorvla_libero_pro_plan import build_anchorvla_checkpoint_plan
+
+    main_repo_root = tmp_path / "AnchorVLA"
+    _prepare_anchorvla_experiment(main_repo_root, "anchorvla_replace_4suite_run", (10000, 20000, 30000, 40000))
+    _prepare_anchorvla_experiment(main_repo_root, "anchorvla_adaln_4suite_run", (30000,))
+    _prepare_anchorvla_experiment(main_repo_root, "not_anchorvla_run", (50000,))
+
+    plan = build_anchorvla_checkpoint_plan(main_repo_root / "playground" / "Checkpoints", min_step=30000)
+
+    assert [(item.experiment, item.step) for item in plan] == [
+        ("anchorvla_adaln_4suite_run", 30000),
+        ("anchorvla_replace_4suite_run", 30000),
+        ("anchorvla_replace_4suite_run", 40000),
+    ]
+    assert all(item.checkpoint.name.startswith("steps_") for item in plan)
+
+
+def test_anchorvla_plan_writes_four_suite_workers_for_one_checkpoint(tmp_path):
+    from examples.LIBERO.anchorvla_libero_pro_plan import write_anchorvla_worker_plan
+
+    checkpoint = tmp_path / "steps_30000_pytorch_model.pt"
+    _touch(checkpoint)
+    output = tmp_path / "worker_plan.tsv"
+
+    write_anchorvla_worker_plan(
+        output,
+        checkpoint=checkpoint,
+        base_port=15000,
+        suite_groups="all",
+    )
+
+    rows = output.read_text().splitlines()
+    assert rows[0] == "worker\tgpu\tport\tcheckpoint\tsuites"
+    assert len(rows) == 5
+    assert rows[1].endswith("libero_goal_lan,libero_goal_object,libero_goal_swap,libero_goal_task,libero_goal_env")
+    assert rows[2].endswith(
+        "libero_spatial_lan,libero_spatial_object,libero_spatial_swap,libero_spatial_task,libero_spatial_env"
+    )
+    assert rows[3].endswith(
+        "libero_object_lan,libero_object_object,libero_object_swap,libero_object_task,libero_object_env"
+    )
+    assert rows[4].endswith("libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env")
+
+
+@pytest.mark.parametrize(
+    ("experiment", "step"),
+    [
+        ("anchorvla_replace_4suite_run", 30000),
+        ("anchorvla_replace_4suite_run", 40000),
+    ],
+)
+def test_anchorvla_full_matrix_runner_dry_run_writes_worker_plan(tmp_path, experiment, step):
+    main_repo_root = tmp_path / "AnchorVLA"
+    _prepare_anchorvla_experiment(main_repo_root, experiment, (10000, 20000, 30000, 40000))
+    result_root = tmp_path / "anchorvla_eval"
+
+    env = {
+        **os.environ,
+        "REPO_ROOT": str(REPO_ROOT),
+        "MAIN_REPO_ROOT": str(main_repo_root),
+        "INTERNVLA_PYTHON": sys.executable,
+        "LIBERO_PYTHON": "/bin/true",
+        "LIBERO_HOME": str(tmp_path / "LIBERO-PRO"),
+        "ANCHORVLA_EXPERIMENT": experiment,
+        "ANCHORVLA_STEP": str(step),
+        "DRY_RUN": "1",
+        "RESULT_ROOT": str(result_root),
+    }
+
+    subprocess.run(
+        ["bash", "scripts/run_scripts/run_libero_pro_anchorvla_full_matrix.sh"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    manifest = (result_root / "manifest.txt").read_text()
+    assert f"anchorvla_experiment={experiment}" in manifest
+    assert f"anchorvla_step={step}" in manifest
+    assert "suites_mode=all" in manifest
+
+    plan = (result_root / "anchorvla_worker_plan.tsv").read_text().splitlines()
+    assert len(plan) == 5
+    assert plan[1].startswith("goal\t0\t15000\t")
