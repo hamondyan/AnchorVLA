@@ -86,7 +86,7 @@ def libero_env_worker_loop(
                 if action.size != 7 or not np.isfinite(action).all():
                     raise ValueError(f"Invalid action shape or values: shape={action.shape}")
                 step_start = time.time()
-                obs, reward, done, info = env.step(action.tolist())
+                obs, reward, done, _ = env.step(action.tolist())
                 step_seconds = time.time() - step_start
                 response_queue.put(
                     {
@@ -98,7 +98,6 @@ def libero_env_worker_loop(
                         "reward": float(reward),
                         "done": bool(done),
                         "success": bool(done),
-                        "info": info,
                         "step_seconds": step_seconds,
                     }
                 )

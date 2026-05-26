@@ -1,9 +1,12 @@
+import collections
 import dataclasses
 import json
 import logging
+import multiprocessing as mp
 import os
 import pathlib
 from pathlib import Path
+import queue
 import time
 from typing import Literal
 
@@ -29,6 +32,16 @@ from examples.LIBERO.batched_eval_utils import (  # noqa: E402
     validate_env_worker_config,
 )
 from examples.LIBERO.model2libero_interface import BatchedM1Inference  # noqa: E402
+from examples.LIBERO.multiprocess_env_worker import (  # noqa: E402
+    MSG_CLOSE,
+    MSG_ERROR,
+    MSG_FINISHED,
+    MSG_READY,
+    MSG_START_EPISODE,
+    MSG_STEP,
+    MSG_STEPPED,
+    libero_env_worker_loop,
+)
 from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary  # noqa: E402
 from examples.LIBERO.suite_config import (  # noqa: E402
     ensure_suite_registered,
@@ -76,6 +89,13 @@ class EnvSlot:
     replay_images: list = dataclasses.field(default_factory=list)
     full_actions: list = dataclasses.field(default_factory=list)
     action_trace_dir: str = ""
+
+
+@dataclasses.dataclass
+class MultiprocessEnvHandle:
+    worker_id: int
+    request_queue: object
+    process: object
 
 
 def eval_libero_batched(args: Args) -> None:
@@ -131,51 +151,69 @@ def eval_libero_batched(args: Args) -> None:
             list(trial_batch),
             len(trial_batch),
         )
-        slots = _create_slots(
-            task=task,
-            task_description=task_description,
-            initial_states=initial_states,
-            trial_batch=trial_batch,
+        if args.env_step_mode == "serial":
+            slots = _create_slots(
+                task=task,
+                task_description=task_description,
+                initial_states=initial_states,
+                trial_batch=trial_batch,
                 seed=args.seed,
                 model=model,
                 action_trace_dir=args.action_trace_dir,
             )
-        logging.info("Created %s slots in %.3fs", len(slots), time.time() - batch_start_time)
-        try:
-            _run_slot_batch(
-                slots=slots,
+            logging.info("Created %s slots in %.3fs", len(slots), time.time() - batch_start_time)
+            try:
+                _run_slot_batch(
+                    slots=slots,
+                    model=model,
+                    max_steps=max_steps,
+                    num_steps_wait=args.num_steps_wait,
+                    save_videos=args.save_videos,
+                    action_source=args.action_source,
+                    replay_action_dir=args.replay_action_dir,
+                )
+            finally:
+                for slot in slots:
+                    slot.env.close()
+        else:
+            slots = _run_slot_batch_multiprocess(
+                task=task,
+                task_description=task_description,
+                initial_states=initial_states,
+                trial_batch=trial_batch,
+                seed=args.seed,
                 model=model,
                 max_steps=max_steps,
                 num_steps_wait=args.num_steps_wait,
                 save_videos=args.save_videos,
                 action_source=args.action_source,
-                replay_action_dir=args.replay_action_dir,
+                action_trace_dir=args.action_trace_dir,
+                env_workers=args.env_workers,
+                worker_timeout_sec=args.worker_timeout_sec,
             )
-            for slot in slots:
-                total_episodes += 1
-                task_episodes += 1
-                if slot.success:
-                    total_successes += 1
-                    task_successes += 1
-                _save_slot_artifacts(
-                    slot=slot,
-                    video_out_path=args.video_out_path,
-                    save_videos=args.save_videos,
-                    action_trace_dir=args.action_trace_dir,
-                )
-                logging.info(
-                    f"Episode {slot.episode_idx}: success={slot.success}; "
-                    f"total={total_successes}/{total_episodes}"
-                )
+
+        for slot in slots:
+            total_episodes += 1
+            task_episodes += 1
+            if slot.success:
+                total_successes += 1
+                task_successes += 1
+            _save_slot_artifacts(
+                slot=slot,
+                video_out_path=args.video_out_path,
+                save_videos=args.save_videos,
+                action_trace_dir=args.action_trace_dir,
+            )
             logging.info(
-                "Finished trial batch task_id=%s episodes=%s duration=%.3fs",
-                task_id,
-                list(trial_batch),
-                time.time() - batch_start_time,
+                f"Episode {slot.episode_idx}: success={slot.success}; "
+                f"total={total_successes}/{total_episodes}"
             )
-        finally:
-            for slot in slots:
-                slot.env.close()
+        logging.info(
+            "Finished trial batch task_id=%s episodes=%s duration=%.3fs",
+            task_id,
+            list(trial_batch),
+            time.time() - batch_start_time,
+        )
 
         summary = build_eval_summary(
             task_suite_name=args.task_suite_name,
@@ -350,17 +388,7 @@ def _run_slot_batch(
         for slot in active_slots:
             if action_source == "policy":
                 raw_action = response_by_slot[slot.slot_id]["raw_action"]
-                world_vector_delta = np.asarray(raw_action.get("world_vector"), dtype=np.float32).reshape(-1)
-                rotation_delta = np.asarray(raw_action.get("rotation_delta"), dtype=np.float32).reshape(-1)
-                open_gripper = np.asarray(raw_action.get("open_gripper"), dtype=np.float32).reshape(-1)
-                if not (world_vector_delta.size == 3 and rotation_delta.size == 3 and open_gripper.size == 1):
-                    raise ValueError(
-                        f"Invalid action sizes for slot {slot.slot_id}: "
-                        f"world_vector={world_vector_delta.shape}, "
-                        f"rotation_delta={rotation_delta.shape}, open_gripper={open_gripper.shape}"
-                    )
-                gripper = _binarize_gripper_open(open_gripper)
-                delta_action = np.concatenate([world_vector_delta, rotation_delta, gripper], axis=0)
+                delta_action = _policy_response_to_delta_action(slot.slot_id, raw_action)
             elif action_source == "dummy":
                 delta_action = np.asarray(LIBERO_DUMMY_ACTION, dtype=np.float32)
             else:
@@ -396,6 +424,244 @@ def _run_slot_batch(
         infer_seconds,
         env_step_seconds,
     )
+
+
+def _policy_response_to_delta_action(slot_id: int, raw_action: dict) -> np.ndarray:
+    world_vector_delta = np.asarray(raw_action.get("world_vector"), dtype=np.float32).reshape(-1)
+    rotation_delta = np.asarray(raw_action.get("rotation_delta"), dtype=np.float32).reshape(-1)
+    open_gripper = np.asarray(raw_action.get("open_gripper"), dtype=np.float32).reshape(-1)
+    if not (world_vector_delta.size == 3 and rotation_delta.size == 3 and open_gripper.size == 1):
+        raise ValueError(
+            f"Invalid action sizes for slot {slot_id}: "
+            f"world_vector={world_vector_delta.shape}, "
+            f"rotation_delta={rotation_delta.shape}, open_gripper={open_gripper.shape}"
+        )
+    gripper = _binarize_gripper_open(open_gripper)
+    delta_action = np.concatenate([world_vector_delta, rotation_delta, gripper], axis=0).astype(np.float32)
+    if delta_action.shape != (7,) or not np.isfinite(delta_action).all():
+        raise ValueError(f"Invalid delta action for slot {slot_id}: shape={delta_action.shape}")
+    return delta_action
+
+
+def _start_env_workers(num_workers: int, task, seed: int):
+    ctx = mp.get_context("spawn")
+    response_queue = ctx.Queue()
+    workers = []
+    for worker_id in range(num_workers):
+        request_queue = ctx.Queue()
+        process = ctx.Process(
+            target=libero_env_worker_loop,
+            kwargs={
+                "worker_id": worker_id,
+                "request_queue": request_queue,
+                "response_queue": response_queue,
+                "task": task,
+                "resolution": LIBERO_ENV_RESOLUTION,
+                "seed": seed,
+            },
+        )
+        process.start()
+        workers.append(MultiprocessEnvHandle(worker_id, request_queue, process))
+    return workers, response_queue
+
+
+def _shutdown_env_workers(workers) -> None:
+    for worker in workers:
+        if worker.process.is_alive():
+            worker.request_queue.put({"type": MSG_CLOSE})
+    for worker in workers:
+        worker.process.join(timeout=5)
+        if worker.process.is_alive():
+            worker.process.terminate()
+            worker.process.join(timeout=5)
+
+
+def _get_worker_response(response_queue, workers_by_id: dict[int, MultiprocessEnvHandle], timeout_sec: int) -> dict:
+    try:
+        response = response_queue.get(timeout=timeout_sec)
+    except queue.Empty as exc:
+        alive = {worker_id: handle.process.is_alive() for worker_id, handle in workers_by_id.items()}
+        raise TimeoutError(f"Timed out waiting for env worker response after {timeout_sec}s; alive={alive}") from exc
+    worker_id = int(response.get("worker_id", -1))
+    if worker_id not in workers_by_id:
+        raise RuntimeError(f"Received response from unknown worker_id={worker_id}: {response}")
+    if response.get("type") == MSG_ERROR:
+        raise RuntimeError(f"Env worker {worker_id} failed:\n{response.get('traceback', '')}")
+    if not workers_by_id[worker_id].process.is_alive():
+        raise RuntimeError(f"Env worker {worker_id} exited unexpectedly with response={response}")
+    return response
+
+
+def _run_slot_batch_multiprocess(
+    task,
+    task_description,
+    initial_states,
+    trial_batch,
+    seed,
+    model,
+    max_steps,
+    num_steps_wait,
+    save_videos,
+    action_source,
+    action_trace_dir,
+    env_workers,
+    worker_timeout_sec,
+):
+    if action_source not in {"policy", "dummy"}:
+        raise ValueError(f"Unsupported multiprocess action_source: {action_source}")
+    if action_source == "policy" and model is None:
+        raise ValueError("model is required when action_source='policy'")
+
+    workers, response_queue = _start_env_workers(min(env_workers, len(trial_batch)), task, seed)
+    workers_by_id = {worker.worker_id: worker for worker in workers}
+    pending_episodes = collections.deque(int(idx) for idx in trial_batch)
+    free_workers = collections.deque(worker.worker_id for worker in workers)
+    active_slots = {}
+    inflight = {}
+    completed_slots = []
+    env_step_seconds = 0.0
+    infer_seconds = 0.0
+    infer_calls = 0
+    batch_start_time = time.time()
+    max_total_steps = max_steps + num_steps_wait
+
+    try:
+        while pending_episodes or active_slots or inflight:
+            while free_workers and pending_episodes:
+                worker_id = free_workers.popleft()
+                episode_idx = pending_episodes.popleft()
+                slot = EnvSlot(
+                    slot_id=worker_id,
+                    episode_idx=episode_idx,
+                    env=None,
+                    task_description=task_description,
+                    obs={},
+                    action_trace_dir=action_trace_dir,
+                )
+                active_slots[worker_id] = slot
+                workers_by_id[worker_id].request_queue.put(
+                    {
+                        "type": MSG_START_EPISODE,
+                        "episode_idx": episode_idx,
+                        "slot_id": slot.slot_id,
+                        "init_state": initial_states[episode_idx],
+                    }
+                )
+                inflight[worker_id] = MSG_START_EPISODE
+
+            while inflight:
+                response = _get_worker_response(response_queue, workers_by_id, worker_timeout_sec)
+                worker_id = int(response["worker_id"])
+                response_type = response["type"]
+                if worker_id not in inflight:
+                    raise RuntimeError(f"Unexpected response from worker {worker_id}: {response}")
+                del inflight[worker_id]
+                slot = active_slots[worker_id]
+                if response_type == MSG_READY:
+                    slot.task_description = response["task_description"]
+                    slot.obs = response["obs"]
+                    if model is not None:
+                        model.reset_slot(slot.slot_id, slot.task_description)
+                elif response_type in {MSG_STEPPED, MSG_FINISHED}:
+                    slot.obs = response["obs"]
+                    slot.t += 1
+                    env_step_seconds += float(response["step_seconds"])
+                    if slot.t > num_steps_wait:
+                        slot.step += 1
+                    if response_type == MSG_FINISHED:
+                        slot.done = True
+                        slot.success = bool(response["success"])
+                        completed_slots.append(slot)
+                        del active_slots[worker_id]
+                        free_workers.append(worker_id)
+                    elif slot.t >= max_total_steps:
+                        slot.done = True
+                        slot.success = False
+                        completed_slots.append(slot)
+                        del active_slots[worker_id]
+                        free_workers.append(worker_id)
+                else:
+                    raise RuntimeError(f"Unexpected worker response type: {response_type}")
+
+            if not active_slots:
+                continue
+
+            slot_inputs = []
+            for slot in active_slots.values():
+                if slot.done or slot.t >= max_total_steps:
+                    continue
+                if slot.t < num_steps_wait:
+                    continue
+                img = np.ascontiguousarray(slot.obs["agentview_image"][::-1, ::-1])
+                wrist_img = np.ascontiguousarray(slot.obs["robot0_eye_in_hand_image"][::-1, ::-1])
+                maybe_record_replay_image(slot.replay_images, img, save_videos)
+                if action_source == "policy":
+                    state = np.concatenate(
+                        (
+                            slot.obs["robot0_eef_pos"],
+                            _quat2axisangle(slot.obs["robot0_eef_quat"]),
+                            slot.obs["robot0_gripper_qpos"],
+                        )
+                    )
+                    slot_inputs.append(
+                        {
+                            "slot_id": slot.slot_id,
+                            "images": [img, wrist_img],
+                            "task_description": slot.task_description,
+                            "state": state,
+                            "step": slot.step,
+                        }
+                    )
+
+            response_by_slot = {}
+            if action_source == "policy" and slot_inputs:
+                infer_start = time.time()
+                responses = model.step_many(slot_inputs)
+                infer_seconds += time.time() - infer_start
+                infer_calls += 1
+                response_by_slot = {response["slot_id"]: response for response in responses}
+
+            for slot in list(active_slots.values()):
+                if slot.done or slot.t >= max_total_steps:
+                    continue
+                if slot.t < num_steps_wait:
+                    delta_action = np.asarray(LIBERO_DUMMY_ACTION, dtype=np.float32)
+                elif action_source == "policy":
+                    delta_action = _policy_response_to_delta_action(
+                        slot.slot_id, response_by_slot[slot.slot_id]["raw_action"]
+                    )
+                    slot.full_actions.append(delta_action)
+                    _save_incremental_action_trace(slot)
+                else:
+                    delta_action = np.asarray(LIBERO_DUMMY_ACTION, dtype=np.float32)
+                    slot.full_actions.append(delta_action)
+                    _save_incremental_action_trace(slot)
+                workers_by_id[slot.slot_id].request_queue.put(
+                    {
+                        "type": MSG_STEP,
+                        "episode_idx": slot.episode_idx,
+                        "slot_id": slot.slot_id,
+                        "action": delta_action,
+                    }
+                )
+                inflight[slot.slot_id] = MSG_STEP
+    finally:
+        _shutdown_env_workers(workers)
+
+    completed_slots.sort(key=lambda slot: slot.episode_idx)
+    if len(completed_slots) != len(trial_batch):
+        raise RuntimeError(f"Completed {len(completed_slots)} episodes, expected {len(trial_batch)}")
+    logging.info(
+        "Completed multiprocess slot batch size=%s env_workers=%s duration=%.3fs "
+        "infer_calls=%s infer_seconds=%.3f env_step_seconds=%.3f",
+        len(trial_batch),
+        len(workers),
+        time.time() - batch_start_time,
+        infer_calls,
+        infer_seconds,
+        env_step_seconds,
+    )
+    return completed_slots
 
 
 def _batched_diag_enabled() -> bool:

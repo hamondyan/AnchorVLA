@@ -72,7 +72,7 @@ def test_filter_policy_obs_rejects_missing_key():
 
 
 def test_worker_loop_runs_start_step_close_with_fake_env():
-    ctx = mp.get_context("fork")
+    ctx = mp.get_context("spawn")
     request_queue = ctx.Queue()
     response_queue = ctx.Queue()
     process = ctx.Process(

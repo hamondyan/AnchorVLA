@@ -6,7 +6,7 @@
 
 **Architecture:** Keep the existing serial code path as the default. Add small validation helpers, a focused worker module that owns LIBERO env lifecycle inside child processes, and a main-process coordinator that batches policy inference and dispatches one env step per active worker. Worker errors, timeouts, invalid actions, and malformed observations raise immediately.
 
-**Tech Stack:** Python `multiprocessing` with the Linux `fork` start method, `numpy`, existing LIBERO eval helpers, existing `BatchedM1Inference`, pytest unit tests with fake envs.
+**Tech Stack:** Python `multiprocessing` with the `spawn` start method, `numpy`, existing LIBERO eval helpers, existing `BatchedM1Inference`, pytest unit tests with fake envs.
 
 ---
 
@@ -259,7 +259,7 @@ def test_filter_policy_obs_rejects_missing_key():
 
 
 def test_worker_loop_runs_start_step_close_with_fake_env():
-    ctx = mp.get_context("fork")
+    ctx = mp.get_context("spawn")
     request_queue = ctx.Queue()
     response_queue = ctx.Queue()
     process = ctx.Process(
@@ -632,7 +632,7 @@ Add helpers:
 
 ```python
 def _start_env_workers(num_workers: int, task, seed: int):
-    ctx = mp.get_context("fork")
+    ctx = mp.get_context("spawn")
     response_queue = ctx.Queue()
     workers = []
     for worker_id in range(num_workers):

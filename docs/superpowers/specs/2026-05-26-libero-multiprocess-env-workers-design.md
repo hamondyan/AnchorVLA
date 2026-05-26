@@ -93,7 +93,9 @@ empty.
 
 ## Worker Protocol
 
-Use `multiprocessing` with explicit request and response messages. Messages are
+Use `multiprocessing` with explicit request and response messages. The runtime
+uses the `spawn` start method so env workers do not inherit any main-process
+policy/CUDA state. Messages are
 plain dataclasses or dictionaries, with small typed payloads and no implicit
 fallback.
 
@@ -189,4 +191,3 @@ For each run record:
 The main success criterion is completing 50 episodes without abort and with
 lower wall time than current serial-env batched eval, while preserving policy
 batching and result format.
-
