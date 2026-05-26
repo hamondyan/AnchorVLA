@@ -406,3 +406,18 @@ libero_10_env      task0, 2 trials, Long ckpt:    2/2, job 80976
 
 All four jobs completed with Slurm exit code `0:0`, so the `env` perturbation
 path is runnable end to end.
+
+Known-good `p=50,w=50` multiprocess env-worker smoke results on `server02`
+using the native manual environment style:
+
+```text
+libero_goal_object    task0, 50 trials, Goal ckpt:    49/50,  92.8s wall
+libero_spatial_object task0, 50 trials, Spatial ckpt: 45/50,  76.9s wall
+libero_object_object  task0, 50 trials, Object ckpt:  26/50, 106.7s wall
+libero_10_object      task0, 50 trials, Long ckpt:     0/50, 211.7s wall
+```
+
+All four completed without native aborts, worker timeouts, or server crashes.
+The success counts are model outcomes, not integration criteria. For this smoke,
+the integration criterion is completing all 50 episodes and writing
+`eval_results.json`.
