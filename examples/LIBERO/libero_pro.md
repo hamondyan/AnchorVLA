@@ -316,6 +316,76 @@ summary_matched_suites.json
 summary_matched_suites.csv
 ```
 
+### AnchorVLA 30k+ Full Matrix
+
+The four AnchorVLA 4-suite experiments under `playground/Checkpoints` are
+evaluated differently from the four official pretrained checkpoints: each
+checkpoint is evaluated on all four base suite groups.
+
+The current 30k+ checkpoint plan is:
+
+```text
+anchorvla_replace_...        steps 30000-90000: 7 checkpoints
+anchorvla_adaln_...          steps 30000-90000: 7 checkpoints
+anchorvla_cross_attn_...     steps 30000-90000: 7 checkpoints
+anchorvla_replace_dinov3_... steps 30000-80000: 6 checkpoints
+```
+
+Total workload:
+
+```text
+27 checkpoints * 4 suite groups * 5 perturbations * 10 tasks * 50 trials
+= 270000 episodes
+```
+
+Use the suite-group Slurm array runner:
+
+```bash
+run_id=anchorvla_libero_pro_p50w50_sg_$(date +%Y%m%d_%H%M%S)
+sbatch \
+  --array=0-94%12 \
+  --exclude=server02,server04,server05,server07,server18,server32,server45,server54 \
+  --export=ALL,EVAL_RUN_ID="${run_id}" \
+  scripts/run_scripts/slurm_libero_pro_anchorvla_suite_group_array.sbatch
+```
+
+Because the cluster QOS has `MaxSubmitPU=100`, one 108-element array can exceed
+the user submit limit when other jobs are already running. Submit `0-94` first,
+then submit the remaining `95-107` after enough array tasks complete:
+
+```bash
+sbatch \
+  --array=95-107%12 \
+  --exclude=server02,server04,server05,server07,server18,server32,server45,server54 \
+  --export=ALL,EVAL_RUN_ID="${run_id}" \
+  scripts/run_scripts/slurm_libero_pro_anchorvla_suite_group_array.sbatch
+```
+
+Each array task runs exactly one `(checkpoint, suite_group)` unit and requests:
+
+```text
+1 GPU
+64 CPUs
+220G memory
+PARALLEL_ENVS=50
+ENV_STEP_MODE=multiprocess
+ENV_WORKERS=50
+WORKER_TIMEOUT_SEC=300
+```
+
+This layout avoids running four suite groups and 200 env workers inside one job.
+It also avoids CPU bottlenecks by giving each 50-worker client more CPU headroom.
+
+Do not use a fixed policy server port for every array task. Slurm can place
+multiple array tasks on the same node, so the runner defaults to:
+
+```text
+BASE_PORT = 15000 + SLURM_ARRAY_TASK_ID
+```
+
+The output root contains `anchorvla_eval_units.tsv` plus one directory per
+experiment / checkpoint step / suite group.
+
 ## Batched Client Notes
 
 `eval_libero_batched.py` parallelizes trials within a single task shard. It is
