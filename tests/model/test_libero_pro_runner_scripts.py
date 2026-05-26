@@ -303,6 +303,7 @@ def test_anchorvla_suite_group_array_requests_high_cpu_memory():
     assert "#SBATCH --mem=220G" in script
     assert 'export ENV_STEP_MODE="${ENV_STEP_MODE:-multiprocess}"' in script
     assert 'export ENV_WORKERS="${ENV_WORKERS:-50}"' in script
+    assert "15000 + array_task_id" in script
 
 
 @pytest.mark.parametrize(
