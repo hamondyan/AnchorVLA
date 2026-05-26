@@ -47,6 +47,16 @@ class AnchorVLACheckpoint:
     checkpoint: Path
 
 
+@dataclass(frozen=True)
+class AnchorVLAEvalUnit:
+    unit: int
+    experiment: str
+    step: int
+    suite_group: str
+    checkpoint: Path
+    suites: tuple[str, ...]
+
+
 def _parse_checkpoint_step(path: Path) -> int | None:
     match = CHECKPOINT_RE.match(path.name)
     if match is None:
@@ -93,14 +103,70 @@ def write_anchorvla_worker_plan(
     base_port: int,
     suite_groups: str = "all",
 ) -> None:
-    if suite_groups != "all":
-        raise ValueError(f"Unsupported suite_groups={suite_groups!r}; expected 'all'")
-
+    selected_suite_groups = select_suite_groups(suite_groups)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w") as handle:
         handle.write("worker\tgpu\tport\tcheckpoint\tsuites\n")
-        for gpu, (worker, suites) in enumerate(SUITE_GROUPS.items()):
+        for gpu, (worker, suites) in enumerate(selected_suite_groups.items()):
             handle.write(
                 f"{worker}\t{gpu}\t{base_port + gpu}\t{checkpoint}\t{','.join(suites)}\n"
             )
 
+
+def select_suite_groups(suite_groups: str) -> dict[str, tuple[str, ...]]:
+    if suite_groups == "all":
+        return SUITE_GROUPS
+    names = [name.strip() for name in suite_groups.split(",") if name.strip()]
+    if not names:
+        raise ValueError("suite_groups must be 'all' or a comma-separated list of suite group names")
+    unknown = [name for name in names if name not in SUITE_GROUPS]
+    if unknown:
+        raise ValueError(f"Unsupported suite groups: {unknown}; expected one of {sorted(SUITE_GROUPS)}")
+    return {name: SUITE_GROUPS[name] for name in names}
+
+
+def build_anchorvla_eval_unit_plan(
+    checkpoints_root: Path,
+    *,
+    min_step: int = 30000,
+    suite_groups: str = "all",
+) -> list[AnchorVLAEvalUnit]:
+    checkpoints = build_anchorvla_checkpoint_plan(checkpoints_root, min_step=min_step)
+    selected_suite_groups = select_suite_groups(suite_groups)
+    units: list[AnchorVLAEvalUnit] = []
+    for checkpoint in checkpoints:
+        for suite_group, suites in selected_suite_groups.items():
+            units.append(
+                AnchorVLAEvalUnit(
+                    unit=len(units),
+                    experiment=checkpoint.experiment,
+                    step=checkpoint.step,
+                    suite_group=suite_group,
+                    checkpoint=checkpoint.checkpoint,
+                    suites=suites,
+                )
+            )
+    return units
+
+
+def write_anchorvla_eval_unit_plan(
+    output_path: Path,
+    *,
+    checkpoints_root: Path,
+    min_step: int = 30000,
+    suite_groups: str = "all",
+) -> list[AnchorVLAEvalUnit]:
+    units = build_anchorvla_eval_unit_plan(
+        checkpoints_root,
+        min_step=min_step,
+        suite_groups=suite_groups,
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w") as handle:
+        handle.write("unit\texperiment\tstep\tsuite_group\tcheckpoint\tsuites\n")
+        for unit in units:
+            handle.write(
+                f"{unit.unit}\t{unit.experiment}\t{unit.step}\t{unit.suite_group}\t"
+                f"{unit.checkpoint}\t{','.join(unit.suites)}\n"
+            )
+    return units

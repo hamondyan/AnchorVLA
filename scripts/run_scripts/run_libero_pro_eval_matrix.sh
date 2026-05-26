@@ -20,6 +20,9 @@ task_shard_ids="${TASK_SHARD_IDS:-}"
 recreate_env_per_episode="${RECREATE_ENV_PER_EPISODE:-0}"
 eval_client="${EVAL_CLIENT:-single}"
 parallel_envs="${PARALLEL_ENVS:-1}"
+env_step_mode="${ENV_STEP_MODE:-serial}"
+env_workers="${ENV_WORKERS:-${parallel_envs}}"
+worker_timeout_sec="${WORKER_TIMEOUT_SEC:-120}"
 action_source="${ACTION_SOURCE:-policy}"
 action_trace_dir="${ACTION_TRACE_DIR:-}"
 replay_action_dir="${REPLAY_ACTION_DIR:-}"
@@ -87,6 +90,9 @@ fi
   echo "recreate_env_per_episode=${recreate_env_per_episode}"
   echo "eval_client=${eval_client}"
   echo "parallel_envs=${parallel_envs}"
+  echo "env_step_mode=${env_step_mode}"
+  echo "env_workers=${env_workers}"
+  echo "worker_timeout_sec=${worker_timeout_sec}"
   echo "action_source=${action_source}"
   echo "action_trace_dir=${action_trace_dir}"
   echo "replay_action_dir=${replay_action_dir}"
@@ -243,7 +249,10 @@ run_client() {
       --args.action-source "${action_source}" \
       --args.action-trace-dir "${action_trace_dir}" \
       --args.replay-action-dir "${replay_action_dir}" \
-      --args.video-out-path "${out_dir}"
+      --args.video-out-path "${out_dir}" \
+      --args.env-step-mode "${env_step_mode}" \
+      --args.env-workers "${env_workers}" \
+      --args.worker-timeout-sec "${worker_timeout_sec}"
     )
     if [[ -n "${gpu_id}" ]]; then
       CUDA_VISIBLE_DEVICES="${gpu_id}" "${client_cmd[@]}" >"${client_log}" 2>&1

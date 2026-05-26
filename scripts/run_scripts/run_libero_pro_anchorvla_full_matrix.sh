@@ -12,10 +12,14 @@ anchorvla_experiment="${ANCHORVLA_EXPERIMENT:?Set ANCHORVLA_EXPERIMENT to an Anc
 anchorvla_step="${ANCHORVLA_STEP:?Set ANCHORVLA_STEP to the checkpoint step, e.g. 30000}"
 num_trials_per_task="${NUM_TRIALS_PER_TASK:-50}"
 parallel_envs="${PARALLEL_ENVS:-50}"
+env_step_mode="${ENV_STEP_MODE:-serial}"
+env_workers="${ENV_WORKERS:-${parallel_envs}}"
+worker_timeout_sec="${WORKER_TIMEOUT_SEC:-120}"
 task_shard_ids="${TASK_SHARD_IDS:-0,1,2,3,4,5,6,7,8,9}"
 save_videos="${SAVE_VIDEOS:-0}"
 base_port="${BASE_PORT:-15000}"
 suites_mode="${SUITES_MODE:-all}"
+suite_group="${SUITE_GROUP:-all}"
 worker_dry_run="${WORKER_DRY_RUN:-0}"
 skip_summary="${SKIP_SUMMARY:-0}"
 run_id="${EVAL_RUN_ID:-anchorvla_libero_pro_${anchorvla_experiment}_steps_${anchorvla_step}_${SLURM_JOB_ID:-manual}}"
@@ -60,16 +64,25 @@ PY
   echo "ckpt_path=${ckpt_path}"
   echo "num_trials_per_task=${num_trials_per_task}"
   echo "parallel_envs=${parallel_envs}"
+  echo "env_step_mode=${env_step_mode}"
+  echo "env_workers=${env_workers}"
+  echo "worker_timeout_sec=${worker_timeout_sec}"
   echo "task_shard_ids=${task_shard_ids}"
   echo "save_videos=${save_videos}"
   echo "base_port=${base_port}"
   echo "suites_mode=${suites_mode}"
+  echo "suite_group=${suite_group}"
   echo "worker_dry_run=${worker_dry_run}"
   echo "skip_summary=${skip_summary}"
 } | tee "${result_root}/manifest.txt"
 
 plan_path="${result_root}/anchorvla_worker_plan.tsv"
-"${internvla_python}" - "${plan_path}" "${ckpt_path}" "${base_port}" "${suites_mode}" <<'PY'
+if [[ "${suite_group}" == "all" ]]; then
+  selected_suite_groups="${suites_mode}"
+else
+  selected_suite_groups="${suite_group}"
+fi
+"${internvla_python}" - "${plan_path}" "${ckpt_path}" "${base_port}" "${selected_suite_groups}" <<'PY'
 import sys
 from pathlib import Path
 from examples.LIBERO.anchorvla_libero_pro_plan import write_anchorvla_worker_plan
@@ -117,6 +130,9 @@ while IFS=$'\t' read -r worker gpu port checkpoint suites; do
     export TASK_SHARD_IDS="${task_shard_ids}"
     export EVAL_CLIENT=batched
     export PARALLEL_ENVS="${parallel_envs}"
+    export ENV_STEP_MODE="${env_step_mode}"
+    export ENV_WORKERS="${env_workers}"
+    export WORKER_TIMEOUT_SEC="${worker_timeout_sec}"
     export SUITES="${suites}"
     export EVAL_RUN_ID="${run_id}_${worker}"
     export RESULT_ROOT="${result_root}/${worker}"
@@ -147,7 +163,7 @@ if [[ "${skip_summary}" == "1" ]]; then
   exit "${status}"
 fi
 
-"${libero_python}" - "${result_root}" "${num_trials_per_task}" "${task_shard_ids}" "${anchorvla_experiment}" "${anchorvla_step}" <<'PY'
+"${libero_python}" - "${result_root}" "${num_trials_per_task}" "${task_shard_ids}" "${anchorvla_experiment}" "${anchorvla_step}" "${plan_path}" <<'PY'
 import csv
 import json
 import sys
@@ -159,6 +175,17 @@ expected_episodes = int(sys.argv[2])
 task_ids = [item.strip() for item in sys.argv[3].split(",") if item.strip()]
 experiment = sys.argv[4]
 step = int(sys.argv[5])
+plan_path = Path(sys.argv[6])
+
+expected_suite_count = 0
+with plan_path.open() as handle:
+    for line in handle:
+        if line.startswith("worker\t"):
+            continue
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) != 5:
+            raise SystemExit(f"Malformed worker plan row: {line.rstrip()}")
+        expected_suite_count += len([suite for suite in parts[4].split(",") if suite])
 
 task_rows = []
 for worker_dir in sorted(path for path in result_root.iterdir() if path.is_dir() and path.name != "logs"):
@@ -255,8 +282,9 @@ overall = {
     "episodes": total_episodes,
     "successes": total_successes,
     "success_rate": total_successes / total_episodes if total_episodes else 0.0,
-    "expected_tasks": 4 * 5 * len(task_ids),
-    "expected_episodes": 4 * 5 * len(task_ids) * expected_episodes,
+    "expected_suite_count": expected_suite_count,
+    "expected_tasks": expected_suite_count * len(task_ids),
+    "expected_episodes": expected_suite_count * len(task_ids) * expected_episodes,
 }
 (result_root / "summary_overall.json").write_text(json.dumps(overall, indent=2) + "\n")
 

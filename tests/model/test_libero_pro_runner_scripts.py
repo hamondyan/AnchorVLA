@@ -102,6 +102,46 @@ def test_eval_matrix_dry_run_records_diagnostic_action_mode(tmp_path):
     assert "MUJOCO_EGL_DEVICE_ID=0" in manifest
 
 
+def test_eval_matrix_dry_run_records_multiprocess_env_worker_config(tmp_path):
+    ckpt_path = tmp_path / "fake.pt"
+    _touch(ckpt_path)
+    result_root = tmp_path / "result"
+
+    env = {
+        **os.environ,
+        "REPO_ROOT": str(REPO_ROOT),
+        "INTERNVLA_PYTHON": sys.executable,
+        "LIBERO_PYTHON": "/bin/true",
+        "LIBERO_HOME": str(tmp_path / "LIBERO-PRO"),
+        "CKPT_PATH": str(ckpt_path),
+        "SUITES": "libero_10_object",
+        "TASK_SHARD_IDS": "0",
+        "EVAL_CLIENT": "batched",
+        "PARALLEL_ENVS": "50",
+        "ENV_STEP_MODE": "multiprocess",
+        "ENV_WORKERS": "50",
+        "WORKER_TIMEOUT_SEC": "300",
+        "DRY_RUN": "1",
+        "RESULT_ROOT": str(result_root),
+    }
+
+    subprocess.run(
+        ["bash", "scripts/run_scripts/run_libero_pro_eval_matrix.sh"],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    manifest = (result_root / "manifest.txt").read_text()
+    assert "eval_client=batched" in manifest
+    assert "parallel_envs=50" in manifest
+    assert "env_step_mode=multiprocess" in manifest
+    assert "env_workers=50" in manifest
+    assert "worker_timeout_sec=300" in manifest
+
+
 def test_matched_pretrained_runner_dry_run_writes_four_worker_plan(tmp_path):
     main_repo_root = tmp_path / "AnchorVLA"
     _prepare_pretrained_ckpts(main_repo_root)
@@ -186,6 +226,85 @@ def test_anchorvla_plan_writes_four_suite_workers_for_one_checkpoint(tmp_path):
     assert rows[4].endswith("libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env")
 
 
+def test_anchorvla_plan_can_filter_worker_suite_group(tmp_path):
+    from examples.LIBERO.anchorvla_libero_pro_plan import write_anchorvla_worker_plan
+
+    checkpoint = tmp_path / "steps_30000_pytorch_model.pt"
+    _touch(checkpoint)
+    output = tmp_path / "worker_plan.tsv"
+
+    write_anchorvla_worker_plan(
+        output,
+        checkpoint=checkpoint,
+        base_port=15000,
+        suite_groups="long",
+    )
+
+    rows = output.read_text().splitlines()
+    assert rows[0] == "worker\tgpu\tport\tcheckpoint\tsuites"
+    assert len(rows) == 2
+    assert rows[1].startswith("long\t0\t15000\t")
+    assert rows[1].endswith("libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env")
+
+
+def test_anchorvla_plan_writes_one_eval_unit_per_checkpoint_suite_group(tmp_path):
+    from examples.LIBERO.anchorvla_libero_pro_plan import write_anchorvla_eval_unit_plan
+
+    main_repo_root = tmp_path / "AnchorVLA"
+    _prepare_anchorvla_experiment(main_repo_root, "anchorvla_replace_4suite_run", (20000, 30000, 40000))
+    _prepare_anchorvla_experiment(main_repo_root, "anchorvla_adaln_4suite_run", (30000,))
+    output = tmp_path / "anchorvla_eval_units.tsv"
+
+    rows = write_anchorvla_eval_unit_plan(
+        output,
+        checkpoints_root=main_repo_root / "playground" / "Checkpoints",
+        min_step=30000,
+        suite_groups="all",
+    )
+
+    assert len(rows) == 12
+    lines = output.read_text().splitlines()
+    assert lines[0] == "unit\texperiment\tstep\tsuite_group\tcheckpoint\tsuites"
+    assert len(lines) == 13
+    assert lines[1].startswith("0\tanchorvla_adaln_4suite_run\t30000\tgoal\t")
+    assert lines[1].endswith("libero_goal_lan,libero_goal_object,libero_goal_swap,libero_goal_task,libero_goal_env")
+    assert lines[-1].startswith("11\tanchorvla_replace_4suite_run\t40000\tlong\t")
+    assert lines[-1].endswith("libero_10_lan,libero_10_object,libero_10_swap,libero_10_task,libero_10_env")
+
+
+def test_anchorvla_plan_can_filter_eval_unit_suite_group(tmp_path):
+    from examples.LIBERO.anchorvla_libero_pro_plan import write_anchorvla_eval_unit_plan
+
+    main_repo_root = tmp_path / "AnchorVLA"
+    _prepare_anchorvla_experiment(main_repo_root, "anchorvla_replace_4suite_run", (30000, 40000))
+    output = tmp_path / "anchorvla_long_units.tsv"
+
+    rows = write_anchorvla_eval_unit_plan(
+        output,
+        checkpoints_root=main_repo_root / "playground" / "Checkpoints",
+        min_step=30000,
+        suite_groups="long",
+    )
+
+    assert [(row.experiment, row.step, row.suite_group) for row in rows] == [
+        ("anchorvla_replace_4suite_run", 30000, "long"),
+        ("anchorvla_replace_4suite_run", 40000, "long"),
+    ]
+    lines = output.read_text().splitlines()
+    assert len(lines) == 3
+    assert all("\tlong\t" in line for line in lines[1:])
+
+
+def test_anchorvla_suite_group_array_requests_high_cpu_memory():
+    script = (REPO_ROOT / "scripts/run_scripts/slurm_libero_pro_anchorvla_suite_group_array.sbatch").read_text()
+
+    assert "#SBATCH --gres=gpu:1" in script
+    assert "#SBATCH --cpus-per-task=64" in script
+    assert "#SBATCH --mem=220G" in script
+    assert 'export ENV_STEP_MODE="${ENV_STEP_MODE:-multiprocess}"' in script
+    assert 'export ENV_WORKERS="${ENV_WORKERS:-50}"' in script
+
+
 @pytest.mark.parametrize(
     ("experiment", "step"),
     [
@@ -256,6 +375,9 @@ def test_anchorvla_full_matrix_workers_preserve_slurm_visible_gpu_list(tmp_path)
         "DRY_RUN": "0",
         "WORKER_DRY_RUN": "1",
         "SKIP_SUMMARY": "1",
+        "ENV_STEP_MODE": "multiprocess",
+        "ENV_WORKERS": "50",
+        "WORKER_TIMEOUT_SEC": "300",
         "RESULT_ROOT": str(result_root),
     }
 
@@ -279,3 +401,6 @@ def test_anchorvla_full_matrix_workers_preserve_slurm_visible_gpu_list(tmp_path)
         assert "gpu_id=" in manifest
         assert f"initial_cuda_visible_devices={device}" in manifest
         assert f"effective_cuda_visible_devices={device}" in manifest
+        assert "env_step_mode=multiprocess" in manifest
+        assert "env_workers=50" in manifest
+        assert "worker_timeout_sec=300" in manifest
