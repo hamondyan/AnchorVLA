@@ -26,6 +26,7 @@ from examples.LIBERO.batched_eval_utils import (  # noqa: E402
     partition_trial_indices,
     replay_action_for_slot,
     validate_batched_eval_task_ids,
+    validate_env_worker_config,
 )
 from examples.LIBERO.model2libero_interface import BatchedM1Inference  # noqa: E402
 from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary  # noqa: E402
@@ -56,6 +57,9 @@ class Args:
     action_source: Literal["policy", "dummy", "replay"] = "policy"
     action_trace_dir: str = ""
     replay_action_dir: str = ""
+    env_step_mode: Literal["serial", "multiprocess"] = "serial"
+    env_workers: int = 1
+    worker_timeout_sec: int = 300
 
 
 @dataclasses.dataclass
@@ -83,6 +87,13 @@ def eval_libero_batched(args: Args) -> None:
     task_suite_name = ensure_suite_registered(args.task_suite_name, benchmark_dict)
     task_suite = benchmark_dict[task_suite_name]()
     task_ids = parse_task_ids(args.task_ids, task_suite.n_tasks)
+    validate_env_worker_config(
+        env_step_mode=args.env_step_mode,
+        env_workers=args.env_workers,
+        parallel_envs=args.parallel_envs,
+        task_ids=task_ids,
+        action_source=args.action_source,
+    )
     task_id = validate_batched_eval_task_ids(task_ids)
     task = task_suite.get_task(task_id)
     initial_states = task_suite.get_task_init_states(task_id)

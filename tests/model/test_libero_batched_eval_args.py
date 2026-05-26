@@ -2,6 +2,7 @@ import pytest
 import numpy as np
 from types import SimpleNamespace
 
+from examples.LIBERO.eval_libero_batched import Args
 from examples.LIBERO.batched_eval_utils import (
     load_replay_actions,
     partition_trial_indices,
@@ -126,3 +127,11 @@ def test_validate_env_worker_config_rejects_multiple_tasks_multiprocess():
             task_ids=[0, 1],
             action_source="policy",
         )
+
+
+def test_batched_eval_args_default_to_serial_env_stepping():
+    args = Args()
+
+    assert args.env_step_mode == "serial"
+    assert args.env_workers == 1
+    assert args.worker_timeout_sec == 300
