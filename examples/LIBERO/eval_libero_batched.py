@@ -444,7 +444,7 @@ def _policy_response_to_delta_action(slot_id: int, raw_action: dict) -> np.ndarr
 
 
 def _start_env_workers(num_workers: int, task, seed: int):
-    ctx = mp.get_context("spawn")
+    ctx = mp.get_context("fork")
     response_queue = ctx.Queue()
     workers = []
     for worker_id in range(num_workers):

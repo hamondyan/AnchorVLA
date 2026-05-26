@@ -94,8 +94,10 @@ empty.
 ## Worker Protocol
 
 Use `multiprocessing` with explicit request and response messages. The runtime
-uses the `spawn` start method so env workers do not inherit any main-process
-policy/CUDA state. Messages are
+uses the Linux `fork` start method. The eval client process talks to an external
+policy server over WebSocket and does not load the policy model/CUDA context, so
+forking workers avoids repeated LIBERO/matplotlib imports without copying model
+state into workers. Messages are
 plain dataclasses or dictionaries, with small typed payloads and no implicit
 fallback.
 
