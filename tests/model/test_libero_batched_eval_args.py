@@ -7,6 +7,7 @@ from examples.LIBERO.batched_eval_utils import (
     partition_trial_indices,
     replay_action_for_slot,
     validate_batched_eval_task_ids,
+    validate_env_worker_config,
 )
 
 
@@ -60,3 +61,68 @@ def test_replay_action_for_slot_uses_slot_step(tmp_path):
     action = replay_action_for_slot(slot, {4: actions})
 
     np.testing.assert_array_equal(action, actions[2])
+
+
+def test_validate_env_worker_config_accepts_serial_defaults():
+    validate_env_worker_config(
+        env_step_mode="serial",
+        env_workers=1,
+        parallel_envs=4,
+        task_ids=[0],
+        action_source="policy",
+    )
+
+
+def test_validate_env_worker_config_accepts_multiprocess_policy():
+    validate_env_worker_config(
+        env_step_mode="multiprocess",
+        env_workers=2,
+        parallel_envs=4,
+        task_ids=[0],
+        action_source="policy",
+    )
+
+
+@pytest.mark.parametrize("env_workers", [0, -1])
+def test_validate_env_worker_config_rejects_non_positive_workers(env_workers):
+    with pytest.raises(ValueError, match="env_workers"):
+        validate_env_worker_config(
+            env_step_mode="multiprocess",
+            env_workers=env_workers,
+            parallel_envs=4,
+            task_ids=[0],
+            action_source="policy",
+        )
+
+
+def test_validate_env_worker_config_rejects_too_many_workers():
+    with pytest.raises(ValueError, match="env_workers"):
+        validate_env_worker_config(
+            env_step_mode="multiprocess",
+            env_workers=5,
+            parallel_envs=4,
+            task_ids=[0],
+            action_source="policy",
+        )
+
+
+def test_validate_env_worker_config_rejects_replay_multiprocess():
+    with pytest.raises(ValueError, match="replay"):
+        validate_env_worker_config(
+            env_step_mode="multiprocess",
+            env_workers=2,
+            parallel_envs=4,
+            task_ids=[0],
+            action_source="replay",
+        )
+
+
+def test_validate_env_worker_config_rejects_multiple_tasks_multiprocess():
+    with pytest.raises(ValueError, match="single task"):
+        validate_env_worker_config(
+            env_step_mode="multiprocess",
+            env_workers=2,
+            parallel_envs=4,
+            task_ids=[0, 1],
+            action_source="policy",
+        )
