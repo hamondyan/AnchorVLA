@@ -729,6 +729,6 @@ def start_debugpy_once():
 
 
 if __name__ == "__main__":
-    if os.getenv("DEBUG", False):
+    if os.environ.get("DEBUG") == "1":
         start_debugpy_once()
     tyro.cli(eval_libero_batched)
