@@ -330,6 +330,40 @@ For standard LIBERO-Pro evaluation, `num_trials_per_task=50` and
 This was validated on `libero_goal_lan` task0. Other tasks and suites should be
 sample-smoked before large runs.
 
+The multiprocess env-worker mode keeps the policy batching in the main client
+and moves LIBERO `env.step()` / offscreen render into worker processes:
+
+```bash
+python examples/LIBERO/eval_libero_batched.py \
+  --args.pretrained-path "$CKPT_PATH" \
+  --args.host 127.0.0.1 \
+  --args.port "$PORT" \
+  --args.task-suite-name "$SUITE" \
+  --args.num-trials-per-task 50 \
+  --args.parallel-envs 50 \
+  --args.task-ids 0 \
+  --args.no-save-videos \
+  --args.video-out-path "$OUT" \
+  --args.env-step-mode multiprocess \
+  --args.env-workers 50 \
+  --args.worker-timeout-sec 300
+```
+
+On `server02` with the Long checkpoint and `libero_10_object` task0, this mode
+completed 50 trials in one shard with:
+
+```text
+p=50,w=1:  2105.6s wall, 26000 client inference calls, GPU avg util ~7%
+p=50,w=50:  211.7s wall,   520 client inference calls, GPU avg util ~46%
+```
+
+The measured speedup is about `9.94x`, not `50x`, because `w=1` loses both env
+parallelism and policy batching, while `w=50` is still limited by MuJoCo /
+robosuite step-render time, IPC, per-step synchronization, and one policy server.
+The `w=50` run used about `45.5GiB` peak GPU memory and `107.9GiB` peak client
+RSS on a 2-GPU, 32-CPU, 256GiB allocation. Treat this as a large-memory-node
+configuration.
+
 ## Known Pitfalls
 
 - LIBERO-Pro is eval-only in this setup. It does not provide supervised action
@@ -341,9 +375,17 @@ sample-smoked before large runs.
 - Do not force `MUJOCO_GL`, `PYOPENGL_PLATFORM`, or `MUJOCO_EGL_DEVICE_ID` unless
   debugging a specific node. The README-style setup without explicit EGL
   overrides was more stable locally.
+- Keep the server/client launch close to the native manual path when validating
+  stability: activate the LIBERO env normally, set `LIBERO_HOME`,
+  `LIBERO_CONFIG_PATH`, and `PYTHONPATH`, then start one policy server and one
+  client on the same compute node. Avoid extra automatic port probing or EGL
+  overrides in the first stability pass.
 - Some nodes can native-abort in robosuite `read_pixels` during rollout. If the
   server is ready and the client aborts early in native code, first retry on a
   known-good node before changing eval logic.
+- `env_workers=50` creates 50 simultaneous offscreen render contexts. It can be
+  stable on a good large-memory node but is not a portable default for smaller
+  allocations. Check both GPU memory and RSS before using it in a full matrix.
 - The policy server and client must use the same port and the same checkpoint
   path.
 - `libero_10` is the long-horizon suite; use the Long checkpoint for it.
