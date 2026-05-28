@@ -1,6 +1,9 @@
 ---
 title: "AnchorVLA-M1: Contact-Supervised Spatial Bridge for InternVLA-M1"
 type: "original"
+status: "archived"
+archived: 2026-05-28
+archive_reason: "Original idea draft; current implementation facts are in docs/AnchorVLA-M1/README.md."
 created: 2026-05-19
 updated: 2026-05-21
 tags:

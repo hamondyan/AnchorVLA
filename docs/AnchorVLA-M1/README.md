@@ -1,0 +1,39 @@
+# AnchorVLA-M1 Docs
+
+This directory contains the current AnchorVLA-M1 fact sources. Older idea drafts and completed implementation plans are under `archive/`.
+
+## Active
+
+- `implementation.md`: short current implementation summary and next design line.
+- `anchor_targets.md`: current LIBERO state schema and trajectory-derived target definition.
+- `bridge_v2.md`: implemented Contact Anchor Bridge V2 architecture and injection variants.
+- `future_canonical_padding.md`: deferred state/action padding plan for mixed-embodiment training.
+
+## Archived
+
+- `archive/original_idea.md`: original AnchorVLA-M1 idea draft. Useful for motivation, not a current implementation spec.
+- `archive/implementation_plan_2026-05-21.md`: first AnchorVLA-traj plan and progress log. Mostly completed or superseded by current docs.
+
+## Moved Elsewhere
+
+- DINOv3 backbone details now live in `../update/dinov3_backbone.md` because DINO is a global model backbone, not Anchor-only.
+- Long AnchorVLA job history, detailed loss values, and node-specific records live in `../operations/anchorvla_history.md`.
+- Completed Phase2 design, results, and compressed reproduction pointers live in `../update/phase2_diff_inject.md`.
+
+## Status Summary
+
+Implemented:
+
+- opt-in dataloader `state` and `anchor_targets`
+- trajectory-derived anchor target extraction and masks
+- Contact Anchor Bridge V2
+- `replace`, `adaln`, and `cross_attn` Anchor injection variants
+- DINOv3 controlled backbone ablation
+- 4-suite AnchorVLA formal training configs
+
+Deferred:
+
+- VGGT-Omega teacher loss integration
+- RoboInter pretraining
+- LIBERO-Pro eval adapter as a first-class supported workflow
+- canonical state/action padding and masked diffusion loss

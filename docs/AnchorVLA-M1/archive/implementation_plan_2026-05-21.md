@@ -2,7 +2,9 @@
 title: "AnchorVLA-M1 Implementation Plan"
 created: 2026-05-21
 updated: 2026-05-21
-status: "active"
+status: "archived"
+archived: 2026-05-28
+archive_reason: "Superseded by docs/AnchorVLA-M1/README.md, implementation.md, anchor_targets.md, bridge_v2.md, and docs/operations/anchorvla_history.md."
 ---
 
 # AnchorVLA-M1 Implementation Plan

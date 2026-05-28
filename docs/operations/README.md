@@ -3,6 +3,13 @@
 This file stores useful but non-essential context migrated out of `AGENTS.md`.
 Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
 
+## Local Operation Logs
+
+- AnchorVLA long job history and detailed verification notes:
+  `docs/operations/anchorvla_history.md`.
+- Phase2 has ended; its design, result table, and compressed reproduction pointers are in
+  `docs/update/phase2_diff_inject.md`.
+
 ## Environment
 
 - Project conda path: `/remote-home/share/chenglong/conda/bin/conda`.
@@ -36,19 +43,7 @@ Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
 
 ## Phase 2
 
-- Architecture and implementation notes:
-  `docs/update/phase2_diff_inject.md`.
-- Implementation plan: `docs/superpowers/plans/2026-05-03-phase2-dit-dino-cross-attn.md`.
-- B: `condition_injection: prefix` + `use_dino_cross_attn: true`.
-- C: `condition_injection: adaln` + `use_dino_cross_attn: true`.
-- Baseline remains `condition_injection: prefix` +
-  `use_dino_cross_attn: false`.
-- Formal LIBERO phase2 experiments use one YAML per experiment under
-  `InternVLA/config/training/phase2/` and the common launcher
-  `scripts/run_scripts/run_libero_train.sh`.
-- Real LIBERO `libero_goal` ZeRO-2 smoke on 2026-05-03:
-  single-card full-parameter training OOM at bs=1; 2x80GB B/C max
-  per-device bs=16; 4x80GB B/C max per-device bs=17.
+Phase2 DiT-DINO 条件注入实验已结束；唯一保留说明、结果表和压缩复现入口见 `docs/update/phase2_diff_inject.md`。
 
 ## LIBERO
 
