@@ -36,11 +36,10 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 | VLM 数据 | `InternVLA/dataloader/vlm_datasets.py`、`InternVLA/dataloader/qwenvl_llavajson/` | Qwen/LLaVA conversation JSON 多模态数据 |
 | 训练配置 | `InternVLA/config/training/*.yaml`、`InternVLA/config/training/phase2/` | LIBERO、OXE、自定义数据、sim demo、AnchorVLA-traj 配置；`phase2/` 仅作历史复现 |
 | DeepSpeed 配置 | `InternVLA/config/deepseeds/` | accelerate/DeepSpeed zero2/zero3 配置 |
-| 训练脚本 | `scripts/run_scripts/` | 常用训练命令封装 |
+| 训练脚本 | `scripts/run_scripts/` | 常用训练命令封装；一次性 Phase2/LIBERO-Pro 脚本已瘦身清理 |
 | AnchorVLA 脚本 | `scripts/anchorvla/` | Anchor target audit、dataloader benchmark、参数统计、smoke/overfit/probe、正式 Slurm 训练 |
 | Phase2 历史总结 | `docs/update/phase2_diff_inject.md` | 已完成的 DiT-DINO 条件注入设计、LIBERO-goal 结果和历史复现入口 |
 | AnchorVLA-M1 文档 | `docs/AnchorVLA-M1/README.md` | AnchorVLA 当前实现、target schema、Bridge V2、deferred work 和 archive 索引 |
-| 设计/计划文档 | `docs/superpowers/specs/`、`docs/superpowers/plans/` | 通过 superpowers 流程形成的规格和实施计划 |
 | 操作记录索引 | `docs/operations/README.md` | 不需要每次加载的实验、环境、评测和历史命令细节 |
 | 策略服务 | `deployment/model_server/server_policy_M1.py` | 加载 checkpoint 并提供 WebSocket policy server |
 | LIBERO 评测 | `examples/LIBERO/README.md`、`examples/LIBERO/eval_libero.py` | LIBERO suite 评测和结果汇总 |
@@ -93,17 +92,16 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 │   ├── real_robot/             # RealSense、Franka/Robotiq、实机部署 client
 │   └── CoTraininig/            # VLA + VLM 数据联合训练说明
 ├── scripts/
-│   ├── run_scripts/            # 通用训练、历史 Phase2 训练/评测和 AnchorVLA 启动脚本
+│   ├── run_scripts/            # 通用训练入口；一次性历史脚本已清理
 │   └── anchorvla/              # AnchorVLA audit、benchmark、smoke、probe、正式 Slurm 脚本
 ├── docs/
 │   ├── AnchorVLA-M1/           # AnchorVLA 当前事实、target schema、Bridge V2、deferred work 和 archive
 │   ├── update/                 # precision、model loading、DINOv3 等全局改动说明，以及已完成 Phase2 总结
 │   ├── operations/             # 迁出 Memory 的实验/环境/评测/历史命令操作记录
-│   └── superpowers/            # 规格和实施计划文档
 ├── tests/                      # 模型、训练配置、precision、checkpoint loading 等测试；当前被 .gitignore 忽略
 ├── assets/                     # README 和文档图片
 ├── playground/                 # 本地数据、预训练模型、checkpoint、demo data 工作区
-├── results/                    # LIBERO/SimplerEnv 等实验输出
+├── results/                    # 临时/本地实验输出；工作树只保留 README 索引
 ├── third_party/                # 本地第三方仓库，如 vggt-omega；当前被 .gitignore 忽略
 ├── pyproject.toml              # 包元信息、black/ruff 配置
 ├── requirements.txt            # 运行依赖
@@ -121,7 +119,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 模型加载优化详情见 `docs/update/model_loading_optimization.md`；核心规则是只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。
 - Phase2 DiT-DINO 条件注入实验已完成，后续不再关注 Phase2 实验；唯一总结见 `docs/update/phase2_diff_inject.md`。相关代码能力仍保留：B=`condition_injection: prefix` + `use_dino_cross_attn: true`，C=`condition_injection: adaln` + `use_dino_cross_attn: true`，baseline 默认仍为 `prefix` + `use_dino_cross_attn: false`。
-- Phase2 B/C 配置在 `InternVLA/config/training/phase2/`，`scripts/run_scripts/*phase2*` 保留为历史复现入口；不要新增 Phase2 专项实验或文档。
+- Phase2 B/C 配置在 `InternVLA/config/training/phase2/`；Phase2 脚本和原始结果已瘦身清理，复现入口以 `docs/update/phase2_diff_inject.md` 中的配置、命令语义和结果表为准。不要新增 Phase2 专项实验或文档。
 - AnchorVLA-M1 后续计划和进展维护在 `docs/AnchorVLA-M1/`；当前路线是先做 LIBERO 4-suite trajectory-derived anchor supervision 的 `AnchorVLA-traj`，站稳后再加 VGGT-Omega teacher 蒸馏，RoboInter 放到 target schema 稳定后的预训练阶段。
 - AnchorVLA trajectory targets 由 `InternVLA/dataloader/gr00t_lerobot/anchor_targets.py` 定义；dataloader 默认不返回，需在 `datasets.vla_data` 中显式设置 `return_state: true` 和 `return_anchor_targets: true`。target event 优先用 `action.gripper` binary change，不能用 `state.gripper` 微分；phase/distance/approach loss 必须使用 valid mask。
 - LIBERO dataset `observation.state` metadata 是 `[x,y,z,axis_angle1,axis_angle2,axis_angle3,gripper,gripper]`；eval 拼接 `robot0_eef_pos + quat2axisangle(robot0_eef_quat) + robot0_gripper_qpos`，语义顺序一致。`Libero4in1DataConfig` 的 `roll/pitch/yaw/pad` 是统一 state layout 的索引 alias，不代表做过 axis-angle 到 Euler 的转换；`state.pad` 实际索引第一个 gripper qpos，不是训练 padding。
@@ -131,11 +129,5 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - `playground/Pretrained_models/InternVLA-M1` 是 HuggingFace `Qwen2_5_VLForConditionalGeneration` 格式的 VLM-only base；`model.safetensors.index.json` 只有 `model.*` 和 `visual.*`，没有 `layer_qformer`、`action_model`、`dino_encoder` 或 `contact_anchor_bridge`。
 - DINOv3 backend 是 Transformers-only，默认仍为 DINOv2；DINOv3 wrapper 只返回 patch tokens，不把 CLS/register tokens 传给 QFormer/Anchor/DiT。DINOv3 ViT-L/16 本地权重在 `playground/Pretrained_models/dinov3-vitl16-pretrain-lvd1689m`；正式训练不应依赖运行时在线 HF 下载。Transformers DINOv3 的 zero-sized 参数必须保持 non-trainable，optimizer param groups 也要过滤 zero-sized 参数。
 - AnchorVLA 正式消融预设：`contact_anchor_bridge.anchor_loss_weight=0.5`，`gradient_accumulation_steps=1`；4 卡每卡 batch 32 时 global batch 为 128，学习率先保持 `2.5e-5`。两实验一节点时每个实验单独 `--gres=gpu:4`，不要用 `--exclusive`，也不要在第二个 job 内手动设置 `CUDA_VISIBLE_DEVICES=4,5,6,7`；Slurm cgroup 内部会映射逻辑 `0,1,2,3`。
-- LIBERO-Pro 已作为 AnchorVLA eval-only 泛化测试接入 `examples/LIBERO/`；不要把 LIBERO-Pro 混入训练集。评测复用 policy server，AnchorVLA checkpoint 必须让 eval client 传入与训练一致的 robot state schema，并使用 checkpoint 对应 action unnormalization stats。
-- AnchorVLA LIBERO-Pro 正式评测默认使用 suite-group Slurm array：每个 task 跑一个 `(checkpoint, suite_group)`，1 GPU + 足够 CPU/内存，`EVAL_CLIENT=batched`、`PARALLEL_ENVS=50`、`ENV_STEP_MODE=multiprocess`、`ENV_WORKERS=50`。同一物理节点不要同时堆多个 `p50,w50` eval；优先用 `examples/LIBERO/anchorvla_node_aware_submit.py` 分波提交，并用端口偏移避免同节点冲突。
-- AnchorVLA LIBERO-Pro 大规模 eval 使用 `examples/LIBERO/anchorvla_eval_supervisor.py` + `anchorvla_eval_watchdog.py` 处理 failed/stalled unit；900s 无首个结果再判定 stall，完整性以 `unit_root/<suite_group>/<suite>/task_*/eval_results.json` 为准。历史坏/需避开的节点包括 `server63,server45,server24,server35,server33,server40`；启动前用 `nvidia-smi -L` 和显存 query 做轻量健康检查。
-- AnchorVLA LIBERO-Pro replace/replace_dinov3 eval 结果已整理到 `results/libero_pro/pretrained_libero_pro_matched_b50_split_20260524_212115_24c/leaderboard_combined_official.md`：`avla_replace` 30k-100k 全部完成，`avla_replace_dinov3` 完成 30k-70k，80k/90k 为用户确认后停止的 partial 结果。
+- AnchorVLA LIBERO-Pro eval-only 泛化测试已完成并瘦身归档；不要把 LIBERO-Pro 混入训练集。最终结果只保留在 `docs/operations/results_summary.md`：`avla_replace` 30k-100k 完整，`avla_replace_dinov3` 30k-70k 完整，80k/90k 为用户确认后停止的 partial；结论是当前 Anchor Bridge 设计没有稳定收益，下一阶段应重新设计而不是继续穷举同类 ablation。
 - AnchorVLA-full 后续几何 teacher 统一按最新 VGGT-Omega 设计，不再按原 VGGT 作为主 teacher；VGGT-Omega 只用于训练期监督 Bridge，推理期不运行 VGGT-Omega/3D teacher。VGGT-Omega-1B-512 权重在 `playground/Pretrained_models/VGGT-Omega/vggt_omega_1b_512.pt`，SHA256 `c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934`；第一版 teacher loss 优先用 register-token latent distillation。
-- LIBERO-Pro `libero_10_object task0` 的 `env.step -> robosuite camera_rgb -> sim.render -> read_pixels -> mujoco.mjr_readPixels` native abort 更可能是 MuJoCo/OpenGL/EGL/GLX、`MUJOCO_EGL_DEVICE_ID`、PyOpenGL 或多进程离屏渲染问题，不应先假设是 BDDL/init/asset 缺失；先按渲染后端和 EGL 设备映射做最小复现实验。
-- 只有在用户明确要求并划清范围时，其他 agent 才可在新 worktree 中并行开发 AnchorVLA 模型结构或 LIBERO-Pro eval adapter；默认仍不得擅自创建 worktree。并行任务必须避免多个 agent 同时改同一批文件。
-- RoboInter-Data 大规模下载不要让 HuggingFace `--local-dir` 直接写 `/public` 公共盘；实测会触发 `OSError: [Errno 37] No locks available`。使用计算节点私有 `/tmp/$USER/...` 作为 `HF_HOME/cache/local-dir` 暂存，单文件完成和 size 校验后再 `rsync` 到 `playground/Datasets/RoboInter-Data/`，并清理 tmp。`scripts/anchorvla/slurm_download_robointer_tmp_then_sync.sbatch` 是当前可续跑入口，默认使用 `HF_ENDPOINT=https://hf-mirror.com`。

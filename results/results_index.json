@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "purpose": "Compact index of retained experiment conclusions after pruning raw results from the working tree.",
+  "durable_records": [
+    "docs/operations/results_summary.md",
+    "docs/update/phase2_diff_inject.md",
+    "docs/AnchorVLA-M1/implementation.md"
+  ],
+  "phase2_libero_goal": {
+    "status": "historical_completed",
+    "source": "docs/operations/results_summary.md#phase2-libero-goal",
+    "complete_trials_per_checkpoint": 500,
+    "rows": [
+      {"experiment": "B", "step": 30000, "episodes": 500, "successes": 484, "success_rate": 0.968},
+      {"experiment": "B", "step": 40000, "episodes": 500, "successes": 470, "success_rate": 0.94},
+      {"experiment": "B", "step": 50000, "episodes": 500, "successes": 482, "success_rate": 0.964},
+      {"experiment": "B", "step": 60000, "episodes": 500, "successes": 473, "success_rate": 0.946},
+      {"experiment": "B", "step": 70000, "episodes": 500, "successes": 484, "success_rate": 0.968},
+      {"experiment": "B", "step": 80000, "episodes": 500, "successes": 478, "success_rate": 0.956},
+      {"experiment": "B", "step": 90000, "episodes": 500, "successes": 472, "success_rate": 0.944},
+      {"experiment": "B", "step": 100000, "episodes": 500, "successes": 472, "success_rate": 0.944},
+      {"experiment": "C", "step": 30000, "episodes": 500, "successes": 478, "success_rate": 0.956},
+      {"experiment": "C", "step": 40000, "episodes": 500, "successes": 475, "success_rate": 0.95},
+      {"experiment": "C", "step": 50000, "episodes": 500, "successes": 478, "success_rate": 0.956},
+      {"experiment": "C", "step": 60000, "episodes": 500, "successes": 469, "success_rate": 0.938},
+      {"experiment": "C", "step": 70000, "episodes": 500, "successes": 478, "success_rate": 0.956},
+      {"experiment": "C", "step": 80000, "episodes": 500, "successes": 481, "success_rate": 0.962},
+      {"experiment": "C", "step": 90000, "episodes": 500, "successes": 477, "success_rate": 0.954},
+      {"experiment": "C", "step": 100000, "episodes": 500, "successes": 481, "success_rate": 0.962}
+    ],
+    "conclusion": "Phase2 DiT-DINO condition injection is complete and remains historical."
+  },
+  "anchorvla_libero_pro": {
+    "status": "completed_snapshot_with_partial_rows",
+    "source": "docs/operations/results_summary.md#anchorvla-libero-pro",
+    "complete_checkpoint_summary": [
+      {
+        "method": "avla_adaln",
+        "complete_checkpoints": 7,
+        "micro_average": 0.4167,
+        "best_complete_step": 80000,
+        "best_complete_rate": 0.422
+      },
+      {
+        "method": "avla_cross_attn",
+        "complete_checkpoints": 2,
+        "micro_average": 0.4128,
+        "best_complete_step": 40000,
+        "best_complete_rate": 0.4137
+      },
+      {
+        "method": "avla_replace",
+        "complete_checkpoints": 8,
+        "micro_average": 0.3819,
+        "best_complete_step": 70000,
+        "best_complete_rate": 0.3855
+      },
+      {
+        "method": "avla_replace_dinov3",
+        "complete_checkpoints": 5,
+        "micro_average": 0.354,
+        "best_complete_step": 60000,
+        "best_complete_rate": 0.3611
+      }
+    ],
+    "interpretation": [
+      "avla_replace and avla_replace_dinov3 do not support continuing the current Anchor Bridge design unchanged.",
+      "avla_replace_dinov3 is worse than DINOv2 replace in complete rows.",
+      "avla_adaln is the best complete result among this set, but the gain is not strong enough to justify more low-information exhaustive ablations.",
+      "Next phase should revisit Anchor Bridge design instead of expanding checkpoint or perturbation sweeps."
+    ]
+  },
+  "pruned_raw_outputs": [
+    "LIBERO-Pro raw per-task rollout directories, debug/smoke runs, scheduler logs, and node timing logs",
+    "Phase2 LIBERO-goal raw eval/refill directories, videos, Slurm logs, and duplicate summaries",
+    "AnchorVLA diagnostic outputs after retaining reusable conclusions in project docs and AGENTS memory"
+  ]
+}

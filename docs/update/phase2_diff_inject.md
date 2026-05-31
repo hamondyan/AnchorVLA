@@ -2,7 +2,7 @@
 
 状态：已完成，历史记录。
 
-本文是 Phase2 的唯一说明文件，合并保留设计定义、训练与评测范围、LIBERO-goal 结果和复现入口。原始训练配置、脚本和结果产物仍保留在仓库中，用于历史复现；后续项目工作不再围绕 Phase2 实验继续展开。
+本文是 Phase2 的唯一说明文件，合并保留设计定义、训练与评测范围、LIBERO-goal 结果和压缩复现信息。原始 Slurm 脚本、重复评测目录和 raw results 已从工作树清理；后续项目工作不再围绕 Phase2 实验继续展开。
 
 ## 设计定义
 
@@ -89,7 +89,6 @@ playground/Checkpoints/phase2_C_adaln_dino_xattn_libero_goal_gpus4_bz40
 
 ```text
 scripts/run_scripts/run_libero_train.sh
-scripts/run_scripts/slurm_phase2_libero_4gpu.sbatch
 ```
 
 训练时使用的主要设置：
@@ -104,11 +103,18 @@ GRADIENT_ACCUMULATION_STEPS=1
 CUDA_VISIBLE_DEVICES=0,1,2,3
 ```
 
-历史复现命令：
+历史复现命令语义：
 
 ```bash
-sbatch --export=ALL,EXPERIMENT=B,JOB_NAME=phase2-B-bz40 scripts/run_scripts/slurm_phase2_libero_4gpu.sbatch
-sbatch --export=ALL,EXPERIMENT=C,JOB_NAME=phase2-C-bz40 scripts/run_scripts/slurm_phase2_libero_4gpu.sbatch
+CONFIG_YAML=InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml \
+PER_DEVICE_BATCH_SIZE=40 \
+GRADIENT_ACCUMULATION_STEPS=1 \
+scripts/run_scripts/run_libero_train.sh
+
+CONFIG_YAML=InternVLA/config/training/phase2/libero_goal_C_adaln_dino_xattn.yaml \
+PER_DEVICE_BATCH_SIZE=40 \
+GRADIENT_ACCUMULATION_STEPS=1 \
+scripts/run_scripts/run_libero_train.sh
 ```
 
 评测范围：
@@ -120,11 +126,10 @@ trials: 10 tasks * 50 trials = 500 episodes / checkpoint
 完整性规则: total_episodes == 500 才作为完整结果
 ```
 
-原始结果汇总仍保留在：
+原始结果文件已从工作树清理。压缩结果表保留在本文和：
 
 ```text
-results/libero_goal/phase2_libero_goal_eval_combined_summary_30000_100000_20260522/summary.json
-results/libero_goal/phase2_libero_goal_eval_combined_summary_30000_100000_20260522/summary.csv
+docs/operations/results_summary.md
 ```
 
 ## LIBERO-goal 结果
@@ -182,5 +187,5 @@ Phase2 实验已经结束。LIBERO-goal 本身成功率较高，B/C 与官方 In
 - 不再把 Phase2 作为新的实验主线。
 - 不再新增 Phase2 专项文档或操作记录。
 - 现有 `condition_injection`、`use_dino_cross_attn`、AdaLN 和 DINO cross-attention 代码保留，作为 action head 的可复用架构能力。
-- `InternVLA/config/training/phase2/` 和 `scripts/run_scripts/*phase2*` 保留为历史复现入口。
-- 原始结果产物保留在 `results/libero_goal/`，但不作为说明文件入口。
+- `InternVLA/config/training/phase2/` 保留为历史配置入口；一次性 Phase2 Slurm/eval 脚本和 raw results 已清理。
+- 后续如需复现，应从本文件的配置、命令语义和结果表重新建立临时运行脚本，不要恢复历史脚本目录。

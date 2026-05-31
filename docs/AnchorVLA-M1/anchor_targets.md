@@ -141,13 +141,6 @@ Invalid event-dependent labels must contribute zero loss.
 
 ## Historical Outputs
 
-Historical audit and visualization outputs:
-
-```text
-results/anchorvla/target_audit/78200/summary.json
-results/anchorvla/target_audit/78200/audit.log
-results/anchorvla/state_target_visualization/78806/state_and_anchor_target_report.json
-results/anchorvla/state_target_visualization/78806/*.png
-```
-
-These are not source files and should not be committed.
+Raw audit and visualization outputs were pruned from `results/` during the
+repository slimming pass. The reusable conclusions are retained in this file,
+`docs/operations/anchorvla_history.md`, and `docs/operations/results_summary.md`.

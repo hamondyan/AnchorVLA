@@ -40,6 +40,10 @@ docs/operations/README.md
 docs/operations/anchorvla_history.md
 ```
 
-## Historical Process Artifacts
+## Result Records
 
-`docs/superpowers/` contains specs and implementation plans produced by the superpowers workflow. Treat these as process history unless a current README points to them as active work.
+Raw experiment outputs have been pruned from the working tree. Final Phase2 and AnchorVLA LIBERO-Pro result tables are kept in:
+
+```text
+docs/operations/results_summary.md
+```

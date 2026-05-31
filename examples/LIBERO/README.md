@@ -32,9 +32,7 @@ Run all commands from the repository root.
 | ---- | ------- | ----------- |
 | `deployment/model_server/server_policy_M1.py` | Start the InternVLA policy websocket server. | `internvla_m1` |
 | `examples/LIBERO/eval_libero.py` | Run one LIBERO task suite against the policy server. | `libero` |
-| `examples/LIBERO/eval_libero_batched.py` | Run one task shard with multiple simulator envs in one process. | `libero` |
 | `examples/LIBERO/libero.md` | Runbook with suite-specific server/client commands. | docs |
-| `examples/LIBERO/libero_pro.md` | LIBERO-Pro setup, env generation, batched smoke, and known pitfalls. | docs |
 | `examples/LIBERO/result_utils.py` | Save `eval_results.json` success-rate summaries. | imported by eval |
 
 ### Runtime Variables
@@ -200,17 +198,6 @@ CUDA_VISIBLE_DEVICES=7 python examples/LIBERO/eval_libero.py \
 ```
 
 ---
-
-## LIBERO-Pro Eval-Only
-
-LIBERO-Pro is used here only as an evaluation benchmark. Keep LIBERO-Pro as an
-external checkout and keep adapter code in AnchorVLA.
-
-See [examples/LIBERO/libero_pro.md](libero_pro.md) for the reproducible setup
-runbook, including packaged perturbation preparation, dynamic `env` perturbation
-generation, batched smoke commands, full-matrix commands, and known failure
-modes.
-
 
 # 🚀 LIBERO Training
 ## 📦 Step0: Download the training dataset

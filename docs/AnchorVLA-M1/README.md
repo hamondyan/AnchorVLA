@@ -35,5 +35,5 @@ Deferred:
 
 - VGGT-Omega teacher loss integration
 - RoboInter pretraining
-- LIBERO-Pro eval adapter as a first-class supported workflow
+- revised Anchor Bridge design after the completed LIBERO-Pro result review
 - canonical state/action padding and masked diffusion loss

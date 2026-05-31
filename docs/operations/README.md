@@ -7,6 +7,8 @@ Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
 
 - AnchorVLA long job history and detailed verification notes:
   `docs/operations/anchorvla_history.md`.
+- Pruned result summaries and machine-readable result index:
+  `docs/operations/results_summary.md` and `results/results_index.json`.
 - Phase2 has ended; its design, result table, and compressed reproduction pointers are in
   `docs/update/phase2_diff_inject.md`.
 
