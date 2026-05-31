@@ -129,7 +129,7 @@ trials: 10 tasks * 50 trials = 500 episodes / checkpoint
 原始结果文件已从工作树清理。压缩结果表保留在本文和：
 
 ```text
-docs/operations/results_summary.md
+docs/results/phase2_anchorvla_summary.md
 ```
 
 ## LIBERO-goal 结果

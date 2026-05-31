@@ -138,4 +138,4 @@ Invalid event-dependent labels must contribute zero loss.
 
 Raw audit and visualization outputs were pruned from `results/` during the
 repository slimming pass. The reusable conclusions are retained in this file,
-`docs/operations/anchorvla_history.md`, and `docs/operations/results_summary.md`.
+`docs/operations/anchorvla_history.md`, and `docs/results/phase2_anchorvla_summary.md`.

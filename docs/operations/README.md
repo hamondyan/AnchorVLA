@@ -8,9 +8,9 @@ Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
 - AnchorVLA long job history and detailed verification notes:
   `docs/operations/anchorvla_history.md`.
 - Pruned result summaries and machine-readable result index:
-  `docs/operations/results_summary.md` and `results/results_index.json`.
+  `docs/results/phase2_anchorvla_summary.md` and `results/results_index.json`.
 - Phase2 has ended; its design, result table, and compressed reproduction pointers are in
-  `docs/update/phase2_diff_inject.md`.
+  `docs/experiments/phase2/README.md`.
 
 ## Environment
 
@@ -34,18 +34,18 @@ Keep `AGENTS.md` as a short startup index; put longer experiment notes here.
   parameter gradients are unchanged.
 - This repo ignores `tests/`; use `git add -f` when committing new tests.
 - Model loading optimization details are in
-  `docs/update/model_loading_optimization.md`. Core rule: use
+  `docs/current/model_loading_optimization.md`. Core rule: use
   `CheckpointLoadPlan` to skip base weights only when a full checkpoint covers
   Qwen/DINO; partial reload with missing keys or incomplete coverage must fail
   fast.
 - Training precision control details are in
-  `docs/update/precision_control.md`. Core rule: `trainer.mixed_precision` is
+  `docs/current/precision_control.md`. Core rule: `trainer.mixed_precision` is
   the single source of truth; DeepSpeed launch configs only choose ZeRO/resource
   strategy and the runtime checks resolved precision plus main-module dtypes.
 
 ## Phase 2
 
-Phase2 DiT-DINO 条件注入实验已结束；唯一保留说明、结果表和压缩复现入口见 `docs/update/phase2_diff_inject.md`。
+Phase2 DiT-DINO 条件注入实验已结束；唯一保留说明、结果表和压缩复现入口见 `docs/experiments/phase2/README.md`。
 
 ## LIBERO
 

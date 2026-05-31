@@ -1,6 +1,8 @@
-# AnchorVLA-M1 Docs
+# AnchorVLA-Traj Docs
 
-This directory contains the current AnchorVLA-M1 fact sources. Older idea drafts and completed implementation plans are under `archive/`.
+This directory contains the AnchorVLA-traj experiment facts, implementation
+state, conclusions, and deferred work. Older idea drafts and completed
+implementation plans are under `archive/` and are not default context.
 
 ## Active
 
@@ -14,11 +16,12 @@ This directory contains the current AnchorVLA-M1 fact sources. Older idea drafts
 - `archive/original_idea.md`: original AnchorVLA-M1 idea draft. Useful for motivation, not a current implementation spec.
 - `archive/implementation_plan_2026-05-21.md`: first AnchorVLA-traj plan and progress log. Mostly completed or superseded by current docs.
 
-## Moved Elsewhere
+## Related Docs
 
-- DINOv3 backbone details now live in `../update/dinov3_backbone.md` because DINO is a global model backbone, not Anchor-only.
-- Long AnchorVLA job history, detailed loss values, and node-specific records live in `../operations/anchorvla_history.md`.
-- Completed Phase2 design, results, and compressed reproduction pointers live in `../update/phase2_diff_inject.md`.
+- DINOv3 backbone details live in `../../current/dinov3_backbone.md` because DINO is a global model backbone, not Anchor-only.
+- Long AnchorVLA job history, detailed loss values, and node-specific records live in `../../operations/anchorvla_history.md`.
+- Completed Phase2 design, results, and compressed reproduction pointers live in `../phase2/README.md`.
+- Final result interpretation lives in `../../results/phase2_anchorvla_summary.md`.
 
 ## Status Summary
 

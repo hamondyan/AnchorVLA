@@ -4,10 +4,10 @@ Raw experiment outputs have been pruned from this working tree to keep the next 
 
 The durable result record is:
 
-- `docs/operations/results_summary.md`
+- `docs/results/phase2_anchorvla_summary.md`
 - `results/results_index.json`
-- `docs/update/phase2_diff_inject.md`
-- `docs/AnchorVLA-M1/implementation.md`
+- `docs/experiments/phase2/README.md`
+- `docs/experiments/anchorvla_traj/implementation.md`
 
 Retained conclusions:
 

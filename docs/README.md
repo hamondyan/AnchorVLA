@@ -1,49 +1,54 @@
 # Docs Index
 
-This directory is intentionally split into current fact sources and historical records.
+This directory separates current facts from historical records so future work can
+start with a clean context.
+
+## Default Read Set
+
+Read these first for most model, training, or experiment-design work:
+
+```text
+docs/current/
+docs/experiments/anchorvla_traj/README.md
+docs/results/README.md
+```
+
+Then open only the specific linked files needed for the task.
+
+## Directories
+
+- `docs/current/`: global facts that still affect current code behavior.
+- `docs/experiments/anchorvla_traj/`: AnchorVLA-traj design, implementation state, conclusions, and deferred work.
+- `docs/experiments/phase2/`: completed Phase2 DiT-DINO condition-injection record. Historical only.
+- `docs/results/`: durable result summaries and interpretation after raw outputs were pruned.
+- `docs/operations/`: environment, job, node, command, and long operational history. Read only when operational context is needed.
+- `docs/superpowers/`: superpowers-generated specs and plans. Treat as draft/workflow artifacts, not default fact sources.
 
 ## Current Fact Sources
 
-- `docs/update/`: global architecture and training changes that apply beyond AnchorVLA.
-- `docs/AnchorVLA-M1/`: current AnchorVLA design, implementation state, and deferred feature notes.
-- `docs/operations/`: long operational history, job logs, old command recipes, and environment notes.
-
-## Read First
-
-For model or training changes:
-
 ```text
-docs/update/precision_control.md
-docs/update/model_loading_optimization.md
-docs/update/dinov3_backbone.md
+docs/current/precision_control.md
+docs/current/model_loading_optimization.md
+docs/current/dinov3_backbone.md
+docs/experiments/anchorvla_traj/implementation.md
+docs/experiments/anchorvla_traj/anchor_targets.md
+docs/experiments/anchorvla_traj/bridge_v2.md
+docs/experiments/anchorvla_traj/future_canonical_padding.md
 ```
 
-Completed / historical experiment summaries:
+## Results
+
+Raw experiment outputs are not kept in the working tree. Final Phase2 and
+AnchorVLA LIBERO-Pro summaries are kept in:
 
 ```text
-docs/update/phase2_diff_inject.md
+docs/results/phase2_anchorvla_summary.md
+results/results_index.json
 ```
 
-For AnchorVLA work:
+## Context Hygiene Rule
 
-```text
-docs/AnchorVLA-M1/README.md
-docs/AnchorVLA-M1/implementation.md
-docs/AnchorVLA-M1/anchor_targets.md
-docs/AnchorVLA-M1/bridge_v2.md
-```
-
-For historical details:
-
-```text
-docs/operations/README.md
-docs/operations/anchorvla_history.md
-```
-
-## Result Records
-
-Raw experiment outputs have been pruned from the working tree. Final Phase2 and AnchorVLA LIBERO-Pro result tables are kept in:
-
-```text
-docs/operations/results_summary.md
-```
+Do not treat archived plans, old operation logs, or superpowers specs/plans as
+current truth. When an old document contains a useful conclusion, promote the
+short conclusion into `docs/current/`, the active experiment directory, or
+`docs/results/`.

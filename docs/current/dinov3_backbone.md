@@ -4,7 +4,7 @@ created: 2026-05-23
 updated: 2026-05-28
 status: "implemented"
 replaces:
-  - ../AnchorVLA-M1/dinov3_backbone_design.md
+  - ../experiments/anchorvla_traj/archive/dinov3_backbone_design.md
 ---
 
 # DINOv3 Backbone

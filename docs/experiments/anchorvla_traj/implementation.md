@@ -43,10 +43,10 @@ InternVLA/model/modules/dino_model/dino.py
 Current focused docs:
 
 ```text
-docs/AnchorVLA-M1/anchor_targets.md
-docs/AnchorVLA-M1/bridge_v2.md
-docs/AnchorVLA-M1/future_canonical_padding.md
-docs/update/dinov3_backbone.md
+docs/experiments/anchorvla_traj/anchor_targets.md
+docs/experiments/anchorvla_traj/bridge_v2.md
+docs/experiments/anchorvla_traj/future_canonical_padding.md
+docs/current/dinov3_backbone.md
 ```
 
 ## Training Configs

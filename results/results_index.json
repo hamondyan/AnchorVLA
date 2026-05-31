@@ -2,13 +2,13 @@
   "schema_version": 1,
   "purpose": "Compact index of retained experiment conclusions after pruning raw results from the working tree.",
   "durable_records": [
-    "docs/operations/results_summary.md",
-    "docs/update/phase2_diff_inject.md",
-    "docs/AnchorVLA-M1/implementation.md"
+    "docs/results/phase2_anchorvla_summary.md",
+    "docs/experiments/phase2/README.md",
+    "docs/experiments/anchorvla_traj/implementation.md"
   ],
   "phase2_libero_goal": {
     "status": "historical_completed",
-    "source": "docs/operations/results_summary.md#phase2-libero-goal",
+    "source": "docs/results/phase2_anchorvla_summary.md#phase2-libero-goal",
     "complete_trials_per_checkpoint": 500,
     "rows": [
       {"experiment": "B", "step": 30000, "episodes": 500, "successes": 484, "success_rate": 0.968},
@@ -32,7 +32,7 @@
   },
   "anchorvla_libero_pro": {
     "status": "completed_snapshot_with_partial_rows",
-    "source": "docs/operations/results_summary.md#anchorvla-libero-pro",
+    "source": "docs/results/phase2_anchorvla_summary.md#anchorvla-libero-pro",
     "complete_checkpoint_summary": [
       {
         "method": "avla_adaln",
