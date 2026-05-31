@@ -9,7 +9,6 @@ from pathlib import Path
 import requests
 import time
 
-import imageio
 import numpy as np
 import tqdm
 import tyro
@@ -18,10 +17,19 @@ from libero.libero.envs import OffScreenRenderEnv
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from examples.LIBERO.model2libero_interface import M1Inference
 from examples.LIBERO.result_utils import build_eval_summary, save_eval_summary
+from examples.LIBERO.suite_config import ensure_suite_registered, get_suite_max_steps, parse_task_ids
+from examples.LIBERO.video_utils import maybe_record_replay_image, save_replay_video
 
 
 LIBERO_DUMMY_ACTION = [0.0] * 6 + [-1.0]
 LIBERO_ENV_RESOLUTION = 256  # resolution used to render training data
+
+
+def _trace_eval(message: str) -> None:
+    if os.environ.get("LIBERO_EVAL_TRACE_STEPS") == "1":
+        print(f"[libero-eval-trace] {message}", flush=True)
+
+
 def _binarize_gripper_open(open_val: np.ndarray | float) -> np.ndarray:
     arr = np.asarray(open_val, dtype=np.float32).reshape(-1)
     v = float(arr[0])
@@ -55,6 +63,12 @@ class Args:
 
     job_name: str = "test"
 
+    save_videos: bool = True
+
+    task_ids: str = ""
+
+    recreate_env_per_episode: bool = False
+
 
 def eval_libero(args: Args) -> None:
     logging.info(f"Arguments: {json.dumps(dataclasses.asdict(args), indent=4)}")
@@ -64,26 +78,18 @@ def eval_libero(args: Args) -> None:
 
     # Initialize LIBERO task suite
     benchmark_dict = benchmark.get_benchmark_dict()
-    task_suite = benchmark_dict[args.task_suite_name]()
+    task_suite_name = ensure_suite_registered(args.task_suite_name, benchmark_dict)
+    task_suite = benchmark_dict[task_suite_name]()
     num_tasks_in_suite = task_suite.n_tasks
-    logging.info(f"Task suite: {args.task_suite_name}")
+    task_ids = parse_task_ids(args.task_ids, num_tasks_in_suite)
+    logging.info(f"Task suite: {task_suite_name}")
+    logging.info(f"Task ids: {task_ids}")
 
     # args.video_out_path = f"{date_base}+{args.job_name}"
     
     pathlib.Path(args.video_out_path).mkdir(parents=True, exist_ok=True)
 
-    if args.task_suite_name == "libero_spatial":
-        max_steps = 220  # longest training demo has 193 steps
-    elif args.task_suite_name == "libero_object":
-        max_steps = 280  # longest training demo has 254 steps
-    elif args.task_suite_name == "libero_goal":
-        max_steps = 300  # longest training demo has 270 steps
-    elif args.task_suite_name == "libero_10":
-        max_steps = 520  # longest training demo has 505 steps
-    elif args.task_suite_name == "libero_90":
-        max_steps = 400  # longest training demo has 373 steps
-    else:
-        raise ValueError(f"Unknown task suite: {args.task_suite_name}")
+    max_steps = get_suite_max_steps(task_suite_name)
 
     model = M1Inference(
         policy_ckpt_path=args.pretrained_path, # to get unnormalization stats
@@ -96,7 +102,7 @@ def eval_libero(args: Args) -> None:
     # Start evaluation
     total_episodes, total_successes = 0, 0
     task_results = []
-    for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
+    for task_id in tqdm.tqdm(task_ids):
         # Get task
         task = task_suite.get_task(task_id)
 
@@ -104,19 +110,27 @@ def eval_libero(args: Args) -> None:
         initial_states = task_suite.get_task_init_states(task_id)
 
         # Initialize LIBERO environment and task description
-        env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
+        task_description = task.language
+        env = None
+        if not args.recreate_env_per_episode:
+            env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
 
         # Start episodes
         task_episodes, task_successes = 0, 0
         for episode_idx in tqdm.tqdm(range(args.num_trials_per_task)):
             logging.info(f"\nTask: {task_description}")
+            if args.recreate_env_per_episode:
+                env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
 
             # Reset environment
             model.reset(task_description=task_description)  # Reset the client connection
+            _trace_eval(f"task_id={task_id} episode={episode_idx} reset start")
             env.reset()
 
             # Set initial states
+            _trace_eval(f"task_id={task_id} episode={episode_idx} set_init_state start")
             obs = env.set_init_state(initial_states[episode_idx])
+            _trace_eval(f"task_id={task_id} episode={episode_idx} set_init_state done")
 
             # Setup
             t = 0
@@ -133,7 +147,13 @@ def eval_libero(args: Args) -> None:
                 # IMPORTANT: Do nothing for the first few timesteps because the simulator drops objects
                 # and we need to wait for them to fall
                 if t < args.num_steps_wait:
+                    _trace_eval(
+                        f"task_id={task_id} episode={episode_idx} t={t} dummy env.step start"
+                    )
                     obs, reward, done, info = env.step(LIBERO_DUMMY_ACTION)
+                    _trace_eval(
+                        f"task_id={task_id} episode={episode_idx} t={t} dummy env.step done"
+                    )
                     t += 1
                     continue
 
@@ -143,8 +163,7 @@ def eval_libero(args: Args) -> None:
                     obs["robot0_eye_in_hand_image"][::-1, ::-1]
                 )
 
-                # Save preprocessed image for replay video
-                replay_images.append(img)
+                maybe_record_replay_image(replay_images, img, args.save_videos)
 
                 state = np.concatenate(
                     (
@@ -176,7 +195,13 @@ def eval_libero(args: Args) -> None:
                 
                 start_time = time.time()
                 
+                _trace_eval(
+                    f"task_id={task_id} episode={episode_idx} step={step} model.step start"
+                )
                 response = model.step(**obs_input) 
+                _trace_eval(
+                    f"task_id={task_id} episode={episode_idx} step={step} model.step done"
+                )
                 
                 end_time = time.time()
                 # print(f"time: {end_time - start_time}")
@@ -204,7 +229,21 @@ def eval_libero(args: Args) -> None:
                 
                 # __import__("ipdb").set_trace()
                 # see ../robosuite/controllers/controller_factory.py
+                _trace_eval(
+                    "task_id={} episode={} step={} env.step action={} finite={} min={:.6g} max={:.6g}".format(
+                        task_id,
+                        episode_idx,
+                        step,
+                        np.array2string(delta_action, precision=6, separator=","),
+                        bool(np.isfinite(delta_action).all()),
+                        float(np.min(delta_action)),
+                        float(np.max(delta_action)),
+                    )
+                )
                 obs, reward, done, info = env.step(delta_action.tolist())
+                _trace_eval(
+                    f"task_id={task_id} episode={episode_idx} step={step} env.step done reward={reward} done={done}"
+                )
                 if done:
                     task_successes += 1
                     total_successes += 1
@@ -218,11 +257,11 @@ def eval_libero(args: Args) -> None:
             # Save a replay video of the episode
             suffix = "success" if done else "failure"
             task_segment = task_description.replace(" ", "_")
-            imageio.mimwrite(
-                pathlib.Path(args.video_out_path)
+            save_replay_video(
+                enabled=args.save_videos,
+                output_path=pathlib.Path(args.video_out_path)
                 / f"rollout_{task_segment}_episode{episode_idx}_{suffix}.mp4",
-                [np.asarray(x) for x in replay_images],
-                fps=10,
+                replay_images=replay_images,
             )
             
             full_actions = np.stack(full_actions)
@@ -235,6 +274,11 @@ def eval_libero(args: Args) -> None:
             logging.info(
                 f"# successes: {total_successes} ({total_successes / total_episodes * 100:.1f}%)"
             )
+            if args.recreate_env_per_episode:
+                env.close()
+                env = None
+        if env is not None:
+            env.close()
 
         # Log final results
         logging.info(

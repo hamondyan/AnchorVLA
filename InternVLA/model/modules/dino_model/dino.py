@@ -10,6 +10,7 @@ Features:
 """
 
 import os
+from pathlib import Path
 
 from concurrent.futures import ThreadPoolExecutor
 import torch
@@ -167,6 +168,12 @@ def _resolve_default_dinov3_model_id(backone_name: str) -> str:
 def _build_dinov3_config(backone_name: str, image_size: int):
     if DINOv3ViTConfig is None:
         raise ImportError("DINOv3 support requires transformers>=4.56.0 with DINOv3ViTConfig")
+
+    local_config = Path(backone_name) / "config.json"
+    if local_config.is_file():
+        config = DINOv3ViTConfig.from_pretrained(str(local_config.parent))
+        config.image_size = image_size
+        return config
 
     if backone_name in {"dinov3_vits16", "facebook/dinov3-vits16-pretrain-lvd1689m"}:
         return DINOv3ViTConfig(

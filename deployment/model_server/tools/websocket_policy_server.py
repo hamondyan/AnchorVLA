@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import os
+import time
 import traceback
 
 import websockets.asyncio.server
@@ -100,8 +102,33 @@ class WebsocketPolicyServer:
                     "error": {"message": "Payload must be a dict", "payload_type": str(type(payload))}
                 }
             try:
+                diag_enabled = os.environ.get("POLICY_SERVER_DIAG", "0") == "1"
+                if diag_enabled:
+                    batch_size = len(payload.get("batch_images", []))
+                    image_views = [len(images) for images in payload.get("batch_images", [])]
+                    logging.info(
+                        "Policy infer start request_id=%s batch_size=%s image_views=%s keys=%s",
+                        req_id,
+                        batch_size,
+                        image_views,
+                        sorted(payload.keys()),
+                    )
+                    infer_start_time = time.time()
                 payload["batch_images"] = image_tools.to_pil_preserve(payload["batch_images"])
+                if diag_enabled:
+                    logging.info(
+                        "Policy image decode done request_id=%s decode_time=%.3fs",
+                        req_id,
+                        time.time() - infer_start_time,
+                    )
                 ouput_dict = self._policy.predict_action(**payload)
+                if diag_enabled:
+                    logging.info(
+                        "Policy infer done request_id=%s total_time=%.3fs output_keys=%s",
+                        req_id,
+                        time.time() - infer_start_time,
+                        sorted(ouput_dict.keys()),
+                    )
             except Exception as e:
                 logging.exception("Policy inference error (request_id=%s)", req_id)
                 logging.exception(e)
