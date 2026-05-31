@@ -36,8 +36,8 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 | VLM 数据 | `InternVLA/dataloader/vlm_datasets.py`、`InternVLA/dataloader/qwenvl_llavajson/` | Qwen/LLaVA conversation JSON 多模态数据 |
 | 训练配置 | `InternVLA/config/training/*.yaml`、`InternVLA/config/training/phase2/` | LIBERO、OXE、自定义数据、sim demo、AnchorVLA-traj 配置；`phase2/` 仅作历史复现 |
 | DeepSpeed 配置 | `InternVLA/config/deepseeds/` | accelerate/DeepSpeed zero2/zero3 配置 |
-| 训练脚本 | `scripts/run_scripts/` | 常用训练命令封装；一次性 Phase2/LIBERO-Pro 脚本已瘦身清理 |
-| AnchorVLA 脚本 | `scripts/anchorvla/` | Anchor target audit、dataloader benchmark、参数统计、smoke/overfit/probe、正式 Slurm 训练 |
+| 训练脚本 | `scripts/run_scripts/run_libero_train.sh` | 当前唯一保留的通用 LIBERO/VLA 训练命令封装 |
+| AnchorVLA 脚本 | `scripts/anchorvla/` | 只保留 AnchorVLA 参数统计和正式 4GPU Slurm 训练示例 |
 | Phase2 历史总结 | `docs/update/phase2_diff_inject.md` | 已完成的 DiT-DINO 条件注入设计、LIBERO-goal 结果和历史复现入口 |
 | AnchorVLA-M1 文档 | `docs/AnchorVLA-M1/README.md` | AnchorVLA 当前实现、target schema、Bridge V2、deferred work 和 archive 索引 |
 | 操作记录索引 | `docs/operations/README.md` | 不需要每次加载的实验、环境、评测和历史命令细节 |
@@ -55,7 +55,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - checkpoint、预训练模型、本地数据和 demo 数据通常放在 `playground/`；实验输出通常放在 `results/`。
 - 训练配置以 YAML 为事实来源。改训练行为时先看 `InternVLA/config/training/`，再看对应 launcher。AnchorVLA 正式实验按“一实验一 YAML + 通用入口”管理；launcher 可以显式覆盖 batch、steps、save interval 等运行参数，但结构参数和关键训练设定必须写回 YAML 或在实验日志中明确记录。Phase2 配置只作为历史复现入口。
 - AnchorVLA-traj 当前事实维护在 `docs/AnchorVLA-M1/`；长实验日志、节点/job 细节和历史命令维护在 `docs/operations/`。实现过程中没有写进规范的当前决策、权衡或环境限制应写入 `docs/AnchorVLA-M1/implementation.md`，一次性操作记录写入 `docs/operations/anchorvla_history.md`。
-- AnchorVLA dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。相关吞吐、target audit、可视化脚本在 `scripts/anchorvla/`，应在计算节点运行。
+- AnchorVLA dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。历史吞吐、target audit 和可视化结论保留在 `docs/AnchorVLA-M1/anchor_targets.md` 和 `docs/operations/anchorvla_history.md`；一次性诊断脚本已清理，后续需要时按当前问题重新创建。
 - AnchorVLA inference 与原 InternVLA-M1 不同：启用 Contact Anchor Bridge 的 checkpoint 推理时需要 policy server/client 传入与训练 schema 一致的 `batch_states` 或 `states`，否则 M1 会 fail fast。
 - 正式训练和验证不应依赖运行时在线 HuggingFace 下载；DINOv3、VGGT-Omega 等大权重应预先下载到 `playground/Pretrained_models/` 或使用已验证的本地缓存。
 - `train_internvla.py` 构建 VLA dataloader；`train_internvla_cotrain.py` 会同时构建 VLA dataloader 和 VLM dataloader。新增数据集时要同步检查 YAML、dataset registry、mixture、embodiment/data config 和 statistics 保存逻辑。
@@ -92,8 +92,8 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 │   ├── real_robot/             # RealSense、Franka/Robotiq、实机部署 client
 │   └── CoTraininig/            # VLA + VLM 数据联合训练说明
 ├── scripts/
-│   ├── run_scripts/            # 通用训练入口；一次性历史脚本已清理
-│   └── anchorvla/              # AnchorVLA audit、benchmark、smoke、probe、正式 Slurm 脚本
+│   ├── run_scripts/            # 当前只保留 run_libero_train.sh 通用训练入口
+│   └── anchorvla/              # 当前只保留参数统计脚本和正式 4GPU Slurm 训练示例
 ├── docs/
 │   ├── AnchorVLA-M1/           # AnchorVLA 当前事实、target schema、Bridge V2、deferred work 和 archive
 │   ├── update/                 # precision、model loading、DINOv3 等全局改动说明，以及已完成 Phase2 总结
@@ -116,6 +116,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - `conda env list`/`conda info --envs` 变慢时先排查 `/public` EPC 小文件读阻塞，不要误判为代码问题；避免在管理节点做 broad `find` 或大规模环境扫描，必要时用明确路径或计算节点。
 - `internvla-m1` 已受控升级到 `transformers==4.56.0`、`tokenizers==0.22.2`，`numpy==1.26.4` 和 `pyarrow==14.0.1` 保持不变；旧环境备份在 `/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1-backup`。Qwen `AutoProcessor` 必须显式 `use_fast=False` 以保持旧图像处理行为。
 - `.gitignore` 忽略 `scripts/*`、`tests/`、`slurm-*.out` 和 `slurm-*.err`；提交 `scripts/anchorvla/` 或测试文件需要 `git add -f`，Slurm 顶层日志不应提交。
+- `scripts/` 已按“只保留当前主线示例入口”瘦身：保留 `scripts/run_scripts/run_libero_train.sh`、`scripts/anchorvla/slurm_anchorvla_4gpu_train.sbatch`、`scripts/anchorvla/count_anchorvla_params.py`；历史 debug、download、probe、overfit、audit 脚本不作为当前上下文保留。
 - 模型加载优化详情见 `docs/update/model_loading_optimization.md`；核心规则是只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。
 - Phase2 DiT-DINO 条件注入实验已完成，后续不再关注 Phase2 实验；唯一总结见 `docs/update/phase2_diff_inject.md`。相关代码能力仍保留：B=`condition_injection: prefix` + `use_dino_cross_attn: true`，C=`condition_injection: adaln` + `use_dino_cross_attn: true`，baseline 默认仍为 `prefix` + `use_dino_cross_attn: false`。

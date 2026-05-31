@@ -89,6 +89,8 @@ This simultaneously trains the model on both robotics (VLA) and multi-modal (VLM
 <!-- end list -->
 
 ```bash
-bash scripts/run_scripts/run_lerobot_datasets_cotrainvl.sh
+accelerate launch \
+  --config_file InternVLA/config/deepseeds/zero2_bf16.yaml \
+  InternVLA/training/train_internvla_cotrain.py \
+  --config_yaml your_train_config.yaml
 ```
-

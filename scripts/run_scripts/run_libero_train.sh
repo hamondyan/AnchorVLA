@@ -11,7 +11,7 @@ export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1000}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-3,4,7}"
 export WANDB_MODE="${WANDB_MODE:-disabled}"
 
-config_yaml="${CONFIG_YAML:-InternVLA/config/training/phase2/libero_goal_B_prefix_dino_xattn.yaml}"
+config_yaml="${CONFIG_YAML:-InternVLA/config/training/anchorvla_traj_libero_4suite.yaml}"
 ds_config="${DS_CONFIG:-InternVLA/config/deepseeds/zero1_bf16.yaml}"
 base_vlm="${BASE_VLM:-${repo_root}/playground/Pretrained_models/InternVLA-M1}"
 data_root_dir="${DATA_ROOT_DIR:-playground/Datasets/LEROBOT_LIBERO_DATA}"

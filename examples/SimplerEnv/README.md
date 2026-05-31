@@ -208,8 +208,10 @@ python InternVLA/dataloader/lerobot_datasets.py --config_yaml InternVLA/config/t
 ```
 
 ## Training
-Run:
+Use the generic training launcher with the validated OXE config:
+
 ```bash
-bash ./scripts/run_scripts/run_lerobot_datasets.sh
+CONFIG_YAML=InternVLA/config/training/internvla_cotrain_oxe.yaml \
+DATA_ROOT_DIR=playground/Datasets/OXE_LEROBOT_DATASET \
+bash scripts/run_scripts/run_libero_train.sh
 ```
-Make sure the script explicitly uses the validated config path in `run_lerobot_datasets.sh` (add --config_yaml if not already passed).

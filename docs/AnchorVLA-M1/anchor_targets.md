@@ -29,15 +29,10 @@ datasets:
     return_anchor_targets: true
 ```
 
-Audit and visualization scripts:
-
-```text
-scripts/anchorvla/audit_libero_anchor_targets.py
-scripts/anchorvla/check_libero_state_and_visualize_targets.py
-scripts/anchorvla/inspect_lerobot_anchor_samples.py
-```
-
-Run these on a compute node, not on `mgmtserver02`.
+Historical audit and visualization scripts were pruned during repository
+slimming. The verified conclusions are retained below; if new diagnostics are
+needed, recreate a focused script for the current question and run it on a
+compute node, not on `mgmtserver02`.
 
 ## State Schema
 
