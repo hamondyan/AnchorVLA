@@ -1,8 +1,8 @@
 ---
 title: "AnchorVLA-M1 Anchor Targets"
 created: 2026-05-21
-updated: 2026-05-28
-status: "active"
+updated: 2026-06-01
+status: "completed"
 replaces:
   - target_audit_2026-05-21.md
   - state_target_visualization_2026-05-22.md
@@ -10,7 +10,9 @@ replaces:
 
 # Anchor Targets
 
-This is the current fact source for trajectory-derived AnchorVLA supervision on LIBERO.
+This is the completed AnchorVLA-traj fact source for trajectory-derived
+supervision on LIBERO. Treat this target schema as a reusable historical
+mechanism, not as the default target design for the next phase.
 
 ## Implementation
 

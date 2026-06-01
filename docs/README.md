@@ -9,7 +9,7 @@ Read these first for most model, training, or experiment-design work:
 
 ```text
 docs/current/
-docs/experiments/anchorvla_traj/README.md
+docs/experiments/<selected_experiment>/README.md
 docs/results/README.md
 ```
 
@@ -24,16 +24,24 @@ Then open only the specific linked files needed for the task.
 - `docs/operations/`: environment, job, node, command, and long operational history. Read only when operational context is needed.
 - `docs/superpowers/`: superpowers-generated specs and plans. Treat as draft/workflow artifacts, not default fact sources.
 
-## Current Fact Sources
+## Current Global Fact Sources
 
 ```text
 docs/current/precision_control.md
 docs/current/model_loading_optimization.md
 docs/current/dinov3_backbone.md
+```
+
+## Completed Experiment Fact Sources
+
+Open these when the task explicitly needs historical experiment context:
+
+```text
 docs/experiments/anchorvla_traj/implementation.md
 docs/experiments/anchorvla_traj/anchor_targets.md
 docs/experiments/anchorvla_traj/bridge_v2.md
 docs/experiments/anchorvla_traj/future_canonical_padding.md
+docs/experiments/phase2/README.md
 ```
 
 ## Results
@@ -50,5 +58,5 @@ results/results_index.json
 
 Do not treat archived plans, old operation logs, or superpowers specs/plans as
 current truth. When an old document contains a useful conclusion, promote the
-short conclusion into `docs/current/`, the active experiment directory, or
+short conclusion into `docs/current/`, the corresponding experiment directory, or
 `docs/results/`.

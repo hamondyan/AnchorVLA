@@ -1,13 +1,13 @@
 # AnchorVLA-Traj Docs
 
-This directory contains the AnchorVLA-traj experiment facts, implementation
-state, conclusions, and deferred work. Older idea drafts and completed
-implementation plans are under `archive/` and are not default context.
+This directory contains the completed AnchorVLA-traj experiment facts,
+implementation state, conclusions, and deferred work. Older idea drafts and
+completed implementation plans are under `archive/` and are not default context.
 
-## Active
+## Retained Fact Sources
 
-- `implementation.md`: short current implementation summary and next design line.
-- `anchor_targets.md`: current LIBERO state schema and trajectory-derived target definition.
+- `implementation.md`: short completed-stage implementation summary and stage conclusion.
+- `anchor_targets.md`: LIBERO state schema and trajectory-derived target definition used in this stage.
 - `bridge_v2.md`: implemented Contact Anchor Bridge V2 architecture and injection variants.
 - `future_canonical_padding.md`: deferred state/action padding plan for mixed-embodiment training.
 
@@ -34,9 +34,18 @@ Implemented:
 - DINOv3 controlled backbone ablation
 - 4-suite AnchorVLA formal training configs
 
+Conclusion:
+
+- AnchorVLA-traj proved the pipeline can run end to end, but did not prove that
+  Contact Anchor Bridge V2 improves policy quality.
+- LIBERO-Pro results do not justify continuing Bridge V2 with more checkpoint,
+  perturbation, or DINOv3 replace sweeps.
+- The next phase should redesign the Bridge supervision/interface before
+  launching new formal experiments.
+
 Deferred:
 
 - VGGT-Omega teacher loss integration
 - RoboInter pretraining
-- revised Anchor Bridge design after the completed LIBERO-Pro result review
+- revised Anchor Bridge design in a new experiment directory
 - canonical state/action padding and masked diffusion loss

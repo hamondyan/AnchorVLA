@@ -1,21 +1,23 @@
 ---
-title: "AnchorVLA-M1 Current Implementation"
+title: "AnchorVLA-Traj Completed Implementation"
 created: 2026-05-22
-updated: 2026-05-28
-status: "active"
+updated: 2026-06-01
+status: "completed"
 ---
 
-# Current Implementation
+# Completed Implementation
 
-This file is the short current-state implementation summary for AnchorVLA-M1. Long per-job history and detailed experiment logs are archived in:
+This file is the short completed-stage implementation summary for
+AnchorVLA-traj. Long per-job history and detailed experiment logs are archived
+in:
 
 ```text
 docs/operations/anchorvla_history.md
 ```
 
-## Current Stage
+## Completed Stage
 
-The active line is `AnchorVLA-traj`:
+The completed line is `AnchorVLA-traj`:
 
 ```text
 LIBERO 4-suite trajectory data
@@ -24,7 +26,8 @@ LIBERO 4-suite trajectory data
   -> DiT action expert
 ```
 
-VGGT-Omega teacher supervision is a planned next stage. It is not part of the current model forward or training loss.
+VGGT-Omega teacher supervision was not part of this stage's model forward or
+training loss.
 
 ## Implemented Components
 
@@ -40,7 +43,7 @@ InternVLA/model/modules/action_model/DiT_modules/models.py
 InternVLA/model/modules/dino_model/dino.py
 ```
 
-Current focused docs:
+Focused docs:
 
 ```text
 docs/experiments/anchorvla_traj/anchor_targets.md
@@ -74,7 +77,8 @@ gradient_accumulation_steps: 1
 learning_rate: 2.5e-5
 ```
 
-The DINOv3 config is a controlled backbone ablation. The default AnchorVLA route remains DINOv2 unless the YAML explicitly selects DINOv3.
+The DINOv3 config was a controlled backbone ablation. In retained configs,
+DINOv2 remains the default unless the YAML explicitly selects DINOv3.
 
 ## Inference Contract
 
@@ -116,6 +120,15 @@ Exact job IDs, nodes, loss values, memory readings, and caveats are in `docs/ope
 - Formal jobs should not rely on live HuggingFace downloads.
 - Heavy verification belongs on Slurm compute nodes, not on `mgmtserver02`.
 
-## Next Design Line
+## Stage Conclusion
 
-AnchorVLA-full should use latest VGGT-Omega as a training-time geometry teacher. The first implementation should prioritize register-token latent distillation into Bridge geometry/student features. Do not run VGGT-Omega at inference time.
+AnchorVLA-traj is a useful negative result. It verified the dataloader, target
+schema, Bridge V2 wiring, action-head injection routes, and LIBERO-Pro eval
+adapter, but the retained LIBERO-Pro table does not show enough gain to keep
+expanding the same Contact Anchor Bridge V2 ablation.
+
+The next phase should revisit the Bridge design before new formal experiments:
+define what representation the Bridge should learn, what supervision signal is
+strong enough, and how the representation should condition the action expert.
+VGGT-Omega remains a training-time teacher candidate, but that design must be
+specified before implementation. Do not run VGGT-Omega at inference time.

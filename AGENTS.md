@@ -6,12 +6,12 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 
 核心模型在 `InternVLA/model/framework/M1.py`。`InternVLA_M1` 组合了 Qwen2.5-VL 视觉语言骨干、layer-wise QFormer、DINO 多视角视觉编码器和 DiT diffusion action head。训练时 `forward()` 从样本中的 `image`、`lang`、`action` 构造条件特征并计算 diffusion action loss；推理时 `predict_action()` 输入 `batch_images` 和 `instructions`，输出 normalized future actions。
 
-当前仓库已经不只是原版 InternVLA-M1。主线包括：
+当前仓库已经不只是原版 InternVLA-M1。当前上下文应区分可复用能力、已完成实验和下一阶段设计：
 
 - Phase2 DiT-DINO 条件注入：实验已完成，后续不再作为项目关注方向；保留 `condition_injection`、`use_dino_cross_attn`、AdaLN 和 DINO cross-attention 等 action head 架构能力供后续复用。设计、结果和历史复现入口见 `docs/experiments/phase2/README.md`。
-- AnchorVLA-traj：在 QFormer token 上构建 Contact Anchor Bridge，使用 trajectory-derived `phase / distance_to_event / approach_direction / waypoint_delta` 辅助监督，并比较 `replace`、`adaln`、`cross_attn` 三种 action expert 注入方式。
+- AnchorVLA-traj：实验已完成并归档，结果证明 pipeline 可跑通，但不支持继续沿 Contact Anchor Bridge V2 做更多低信息增益 sweep。下一阶段应重新设计 Bridge 监督、表示和 action expert 接口。结论见 `docs/results/phase2_anchorvla_summary.md`。
 - DINOv3 backbone ablation：`InternVLA/model/modules/dino_model/dino.py` 支持 DINOv2 和 Transformers-only DINOv3 ViT backend。默认仍是 DINOv2；DINOv3 作为显式配置消融。
-- AnchorVLA-full 设计方向：VGGT-Omega 只作为训练期 geometry teacher 候选，推理期不运行 VGGT-Omega/3D teacher；当前仓库已有 `third_party/vggt-omega` 和本地权重验证记录，但尚未把 teacher loss 接入主训练图。
+- AnchorVLA-full / 下一阶段：尚未定稿。VGGT-Omega 只作为训练期 geometry teacher 候选，推理期不运行 VGGT-Omega/3D teacher；在写代码前先形成新阶段设计并写入 `docs/experiments/<new_phase>/` 或 superpowers spec。
 
 这个仓库主要覆盖五类工作：
 
@@ -27,19 +27,19 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 | --- | --- | --- |
 | 快速理解项目 | `README.md` | 项目定位、安装、demo、模型链接和论文引用 |
 | 构建模型 | `InternVLA/model/framework/M1.py` | M1 主框架，连接 VLM、QFormer、DINO、Contact Anchor Bridge 和 action head |
-| Anchor Bridge | `InternVLA/model/modules/projector/ContactAnchorBridge.py` | Contact-query Anchor Bridge、anchor 辅助预测头和 masked loss |
+| Anchor Bridge | `InternVLA/model/modules/projector/ContactAnchorBridge.py` | 已归档 Bridge V2 实现和可复用模块；下一阶段不要默认沿用其设计 |
 | Action Expert | `InternVLA/model/modules/action_model/DiTActionHeader.py`、`InternVLA/model/modules/action_model/DiT_modules/models.py` | DiT diffusion action head、DINO cross-attn、Anchor AdaLN/cross-attn 注入 |
 | DINO backbone | `InternVLA/model/modules/dino_model/dino.py` | DINOv2 torch.hub/local hub 和 Transformers DINOv3 ViT wrapper |
 | 数据加载 | `InternVLA/dataloader/__init__.py` | 根据 YAML 中的 `dataset_py` 分发到 VLA 或 VLM dataloader |
 | VLA 数据 | `InternVLA/dataloader/lerobot_datasets.py`、`InternVLA/dataloader/gr00t_lerobot/` | LeRobot/GR00T 数据、mixture、schema、normalization stats |
-| Anchor targets | `InternVLA/dataloader/gr00t_lerobot/anchor_targets.py` | 从单条 trajectory 的 state/action 生成 AnchorVLA 辅助监督 |
+| Anchor targets | `InternVLA/dataloader/gr00t_lerobot/anchor_targets.py` | AnchorVLA-traj 阶段的 trajectory-derived 辅助监督，可复用前需重新确认假设 |
 | VLM 数据 | `InternVLA/dataloader/vlm_datasets.py`、`InternVLA/dataloader/qwenvl_llavajson/` | Qwen/LLaVA conversation JSON 多模态数据 |
-| 训练配置 | `InternVLA/config/training/*.yaml`、`InternVLA/config/training/phase2/` | LIBERO、OXE、自定义数据、sim demo、AnchorVLA-traj 配置；`phase2/` 仅作历史复现 |
+| 训练配置 | `InternVLA/config/training/*.yaml`、`InternVLA/config/training/phase2/` | LIBERO、OXE、自定义数据、sim demo 和已归档实验配置；`phase2/` 仅作历史复现 |
 | DeepSpeed 配置 | `InternVLA/config/deepseeds/` | accelerate/DeepSpeed zero2/zero3 配置 |
 | 训练脚本 | `scripts/run_scripts/run_libero_train.sh` | 当前唯一保留的通用 LIBERO/VLA 训练命令封装 |
-| AnchorVLA 脚本 | `scripts/anchorvla/` | 只保留 AnchorVLA 参数统计和正式 4GPU Slurm 训练示例 |
+| AnchorVLA 脚本 | `scripts/anchorvla/` | 只保留参数统计和历史 4GPU Slurm 训练示例；新阶段复用前先确认配置 |
 | Phase2 历史总结 | `docs/experiments/phase2/README.md` | 已完成的 DiT-DINO 条件注入设计、LIBERO-goal 结果和历史复现入口 |
-| AnchorVLA-traj 文档 | `docs/experiments/anchorvla_traj/README.md` | AnchorVLA-traj 当前实现、target schema、Bridge V2、deferred work 和 archive 索引 |
+| AnchorVLA-traj 文档 | `docs/experiments/anchorvla_traj/README.md` | AnchorVLA-traj 已完成实现、target schema、Bridge V2、deferred work 和 archive 索引 |
 | 操作记录索引 | `docs/operations/README.md` | 不需要每次加载的实验、环境、评测和历史命令细节 |
 | 策略服务 | `deployment/model_server/server_policy_M1.py` | 加载 checkpoint 并提供 WebSocket policy server |
 | LIBERO 评测 | `examples/LIBERO/README.md`、`examples/LIBERO/eval_libero.py` | LIBERO suite 评测和结果汇总 |
@@ -53,10 +53,10 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 默认从仓库根目录运行命令，Python 包名是 `InternVLA`，安装方式参考 `README.md` 中的 `pip install -e .`。当前主要虚拟环境是 `internvla-m1`，可用 `conda activate internvla-m1` 或 Slurm 脚本中显式的 env path 使用。
 - 当前系统是 Slurm 队列系统；管理节点 `mgmtserver02` 只适合代码阅读、编辑、git 和轻量静态检查。数据下载、训练、eval、模型 smoke、dataloader benchmark、真实权重验证等都应申请计算节点运行。
 - checkpoint、预训练模型、本地数据和 demo 数据通常放在 `playground/`；实验输出通常放在 `results/`。
-- 训练配置以 YAML 为事实来源。改训练行为时先看 `InternVLA/config/training/`，再看对应 launcher。AnchorVLA 正式实验按“一实验一 YAML + 通用入口”管理；launcher 可以显式覆盖 batch、steps、save interval 等运行参数，但结构参数和关键训练设定必须写回 YAML 或在实验日志中明确记录。Phase2 配置只作为历史复现入口。
-- AnchorVLA-traj 当前事实维护在 `docs/experiments/anchorvla_traj/`；长实验日志、节点/job 细节和历史命令维护在 `docs/operations/`。实现过程中没有写进规范的当前决策、权衡或环境限制应写入 `docs/experiments/anchorvla_traj/implementation.md`，一次性操作记录写入 `docs/operations/anchorvla_history.md`。
-- AnchorVLA dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。历史吞吐、target audit 和可视化结论保留在 `docs/experiments/anchorvla_traj/anchor_targets.md` 和 `docs/operations/anchorvla_history.md`；一次性诊断脚本已清理，后续需要时按当前问题重新创建。
-- AnchorVLA inference 与原 InternVLA-M1 不同：启用 Contact Anchor Bridge 的 checkpoint 推理时需要 policy server/client 传入与训练 schema 一致的 `batch_states` 或 `states`，否则 M1 会 fail fast。
+- 训练配置以 YAML 为事实来源。改训练行为时先看 `InternVLA/config/training/`，再看对应 launcher。正式实验按“一实验一 YAML + 通用入口”管理；launcher 可以显式覆盖 batch、steps、save interval 等运行参数，但结构参数和关键训练设定必须写回 YAML 或在实验日志中明确记录。Phase2 和 AnchorVLA-traj 配置只作为历史复现或参考入口。
+- AnchorVLA-traj 已完成并维护在 `docs/experiments/anchorvla_traj/`；长实验日志、节点/job 细节和历史命令维护在 `docs/operations/`。新阶段不要继续写入旧实验目录，应先建立 `docs/experiments/<new_phase>/` 或 superpowers spec，再开始实现。
+- AnchorVLA-traj dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。历史吞吐、target audit 和可视化结论保留在 `docs/experiments/anchorvla_traj/anchor_targets.md` 和 `docs/operations/anchorvla_history.md`；后续若复用该 schema，必须重新说明它服务的新假设。
+- 对已归档 Contact Anchor Bridge checkpoint，推理时 policy server/client 必须传入与训练 schema 一致的 `batch_states` 或 `states`，否则 M1 会 fail fast。下一阶段如果改模型输入签名，要同步更新 policy server 和 eval adapter。
 - 正式训练和验证不应依赖运行时在线 HuggingFace 下载；DINOv3、VGGT-Omega 等大权重应预先下载到 `playground/Pretrained_models/` 或使用已验证的本地缓存。
 - `train_internvla.py` 构建 VLA dataloader；`train_internvla_cotrain.py` 会同时构建 VLA dataloader 和 VLM dataloader。新增数据集时要同步检查 YAML、dataset registry、mixture、embodiment/data config 和 statistics 保存逻辑。
 - 如果用户要求测试 checkpoint，先读对应 benchmark 目录的 `README.md`：LIBERO 看 `examples/LIBERO/README.md`，SimplerEnv 看 `examples/SimplerEnv/README.md`。按说明选择空闲 GPU 和可用 port；server 与 client 的 checkpoint、port 必须一致，LIBERO 还必须使用同一 checkpoint 对应的 unnormalization stats。AnchorVLA checkpoint 还要确保 eval client 传入 robot state。
@@ -93,7 +93,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 │   └── CoTraininig/            # VLA + VLM 数据联合训练说明
 ├── scripts/
 │   ├── run_scripts/            # 当前只保留 run_libero_train.sh 通用训练入口
-│   └── anchorvla/              # 当前只保留参数统计脚本和正式 4GPU Slurm 训练示例
+│   └── anchorvla/              # 参数统计脚本和历史 4GPU Slurm 训练示例
 ├── docs/
 │   ├── current/                # 当前仍影响代码和决策的全局事实
 │   ├── experiments/            # 分实验记录；phase2 为历史，anchorvla_traj 为当前已完成阶段
@@ -112,26 +112,15 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 
 
 # Memory
-- 本机 Codex 已注册 home-local 插件 marketplace：`~/.agents/plugins/marketplace.json`；当前仅默认启用 `superpowers`，`github` 和 `hugging-face` 已停用，插件文件仍在 `~/plugins/`。2026-05-22 已额外将 `~/plugins/superpowers/skills/*` 安装到 `~/.codex/skills/`，重启 Codex 后可被 skill 发现机制加载。
-- 长期但非每次必读的环境、模型、LIBERO、SimplerEnv、VGGT 操作记录放在 `docs/operations/README.md`；AnchorVLA 详细执行日志放在 `docs/operations/anchorvla_history.md`，当前实现摘要放在 `docs/experiments/anchorvla_traj/implementation.md`。AGENTS Memory 只保留跨任务可复用结论。
-- docs 默认读档顺序：先读 `docs/README.md`、`docs/current/`、当前实验目录 README 和 `docs/results/README.md`；不要默认读取 `docs/operations/`、`docs/experiments/*/archive/` 或 `docs/superpowers/specs|plans/`。历史文档中的可复用结论必须提炼到 current、当前实验目录、results 或 AGENTS Memory 后，才作为新阶段事实来源。
+- docs 默认读档顺序：先读 `docs/README.md`、`docs/current/`、选定实验目录 README 和 `docs/results/README.md`；不要默认读取 `docs/operations/`、`docs/experiments/*/archive/` 或 `docs/superpowers/specs|plans/`。历史文档中的可复用结论必须提炼到 current、对应实验目录、results 或 AGENTS Memory 后，才作为新阶段事实来源。
 - 管理节点 `mgmtserver02` 只作为代码阅读、编辑、git、轻量静态检查环境；训练、eval、模型 smoke、dataloader benchmark、数据下载和真实验证都应提交到计算节点。管理节点上的 Python/NumPy/Torch 导入抖动不等价于计算节点训练环境坏，计算节点以 job log 和 exit code 为准。
-- `conda env list`/`conda info --envs` 变慢时先排查 `/public` EPC 小文件读阻塞，不要误判为代码问题；避免在管理节点做 broad `find` 或大规模环境扫描，必要时用明确路径或计算节点。
-- `internvla-m1` 已受控升级到 `transformers==4.56.0`、`tokenizers==0.22.2`，`numpy==1.26.4` 和 `pyarrow==14.0.1` 保持不变；旧环境备份在 `/public/home/chenglongyan/apps/miniconda3/envs/internvla-m1-backup`。Qwen `AutoProcessor` 必须显式 `use_fast=False` 以保持旧图像处理行为。
-- `.gitignore` 忽略 `scripts/*`、`tests/`、`slurm-*.out` 和 `slurm-*.err`；提交 `scripts/anchorvla/` 或测试文件需要 `git add -f`，Slurm 顶层日志不应提交。
-- `scripts/` 已按“只保留当前主线示例入口”瘦身：保留 `scripts/run_scripts/run_libero_train.sh`、`scripts/anchorvla/slurm_anchorvla_4gpu_train.sbatch`、`scripts/anchorvla/count_anchorvla_params.py`；历史 debug、download、probe、overfit、audit 脚本不作为当前上下文保留。
 - 模型加载优化详情见 `docs/current/model_loading_optimization.md`；核心规则是只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。
-- Phase2 DiT-DINO 条件注入实验已完成，后续不再关注 Phase2 实验；唯一总结见 `docs/experiments/phase2/README.md`。相关代码能力仍保留：B=`condition_injection: prefix` + `use_dino_cross_attn: true`，C=`condition_injection: adaln` + `use_dino_cross_attn: true`，baseline 默认仍为 `prefix` + `use_dino_cross_attn: false`。
-- Phase2 B/C 配置在 `InternVLA/config/training/phase2/`；Phase2 脚本和原始结果已瘦身清理，复现入口以 `docs/experiments/phase2/README.md` 中的配置、命令语义和结果表为准。不要新增 Phase2 专项实验或文档。
-- AnchorVLA-M1 后续计划和进展维护在 `docs/experiments/anchorvla_traj/`；当前路线是先做 LIBERO 4-suite trajectory-derived anchor supervision 的 `AnchorVLA-traj`，站稳后再加 VGGT-Omega teacher 蒸馏，RoboInter 放到 target schema 稳定后的预训练阶段。
-- AnchorVLA trajectory targets 由 `InternVLA/dataloader/gr00t_lerobot/anchor_targets.py` 定义；dataloader 默认不返回，需在 `datasets.vla_data` 中显式设置 `return_state: true` 和 `return_anchor_targets: true`。target event 优先用 `action.gripper` binary change，不能用 `state.gripper` 微分；phase/distance/approach loss 必须使用 valid mask。
-- LIBERO dataset `observation.state` metadata 是 `[x,y,z,axis_angle1,axis_angle2,axis_angle3,gripper,gripper]`；eval 拼接 `robot0_eef_pos + quat2axisangle(robot0_eef_quat) + robot0_gripper_qpos`，语义顺序一致。`Libero4in1DataConfig` 的 `roll/pitch/yaw/pad` 是统一 state layout 的索引 alias，不代表做过 axis-angle 到 Euler 的转换；`state.pad` 实际索引第一个 gripper qpos，不是训练 padding。
-- InternVLA-M1 当前 action path 每个 checkpoint 固定 `action_dim`，没有 OpenPI/GR00T 式 action-channel padding 或 masked diffusion loss；未来多 embodiment 训练需要 canonical state/action padding、`state_mask/action_mask`、masked loss 和 robot-specific adapters。设计记录在 `docs/experiments/anchorvla_traj/future_canonical_padding.md`，当前 AnchorVLA-traj 不接入。
-- AnchorVLA-traj 正式配置是 `InternVLA/config/training/anchorvla_traj_libero_4suite.yaml` 和三个 V2 变体 YAML：使用 `libero_anchor_4suite`，返回 `state/anchor_targets`，启用 Contact Anchor Bridge，`freeze_modules: ''`；不保留单独 frozen 正式配置。
-- AnchorVLA Bridge V2 使用 QFormer-token-only contact queries，并比较 `replace`、`adaln`、`cross_attn` 三个严格注入变体；Bridge 容量目标约为 DiT action expert 参数量的 40%，实现后必须记录 `contact_anchor_bridge params / action_model params`。`cross_attn` 正式配置采用错层注入：DINO cross-attn 在偶数层，Anchor cross-attn 在奇数层。
-- `playground/Pretrained_models/InternVLA-M1` 是 HuggingFace `Qwen2_5_VLForConditionalGeneration` 格式的 VLM-only base；`model.safetensors.index.json` 只有 `model.*` 和 `visual.*`，没有 `layer_qformer`、`action_model`、`dino_encoder` 或 `contact_anchor_bridge`。
-- DINOv3 backend 是 Transformers-only，默认仍为 DINOv2；DINOv3 wrapper 只返回 patch tokens，不把 CLS/register tokens 传给 QFormer/Anchor/DiT。DINOv3 ViT-L/16 本地权重在 `playground/Pretrained_models/dinov3-vitl16-pretrain-lvd1689m`；正式训练不应依赖运行时在线 HF 下载。Transformers DINOv3 的 zero-sized 参数必须保持 non-trainable，optimizer param groups 也要过滤 zero-sized 参数。
-- AnchorVLA 正式消融预设：`contact_anchor_bridge.anchor_loss_weight=0.5`，`gradient_accumulation_steps=1`；4 卡每卡 batch 32 时 global batch 为 128，学习率先保持 `2.5e-5`。两实验一节点时每个实验单独 `--gres=gpu:4`，不要用 `--exclusive`，也不要在第二个 job 内手动设置 `CUDA_VISIBLE_DEVICES=4,5,6,7`；Slurm cgroup 内部会映射逻辑 `0,1,2,3`。
-- AnchorVLA LIBERO-Pro eval-only 泛化测试已完成并瘦身归档；不要把 LIBERO-Pro 混入训练集。最终结果只保留在 `docs/results/phase2_anchorvla_summary.md`：`avla_replace` 30k-100k 完整，`avla_replace_dinov3` 30k-70k 完整，80k/90k 为用户确认后停止的 partial；结论是当前 Anchor Bridge 设计没有稳定收益，下一阶段应重新设计而不是继续穷举同类 ablation。
-- AnchorVLA-full 后续几何 teacher 统一按最新 VGGT-Omega 设计，不再按原 VGGT 作为主 teacher；VGGT-Omega 只用于训练期监督 Bridge，推理期不运行 VGGT-Omega/3D teacher。VGGT-Omega-1B-512 权重在 `playground/Pretrained_models/VGGT-Omega/vggt_omega_1b_512.pt`，SHA256 `c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934`；第一版 teacher loss 优先用 register-token latent distillation。
+- Qwen `AutoProcessor` 必须显式 `use_fast=False` 以保持旧图像处理行为。
+- Phase2 已完成并归档；不要新增 Phase2 专项实验或文档。相关代码能力仍可复用：`condition_injection: prefix|adaln`、`use_dino_cross_attn: true` 和 baseline `prefix` + `use_dino_cross_attn: false`。
+- AnchorVLA-traj 已完成并归档；LIBERO-Pro 结果不支持继续沿 Contact Anchor Bridge V2 做同类 sweep。下一阶段应先重新设计 Bridge 监督、表示和 action expert 接口，再开始正式实验。
+- AnchorVLA trajectory target schema 是历史可复用机制，不是下一阶段默认假设。若复用，保留规则：target event 优先用 `action.gripper` binary change，不能用 `state.gripper` 微分；phase/distance/approach loss 必须使用 valid mask。
+- LIBERO dataset `observation.state` metadata 是 `[x,y,z,axis_angle1,axis_angle2,axis_angle3,gripper,gripper]`；eval 拼接 `robot0_eef_pos + quat2axisangle(robot0_eef_quat) + robot0_gripper_qpos`，语义顺序一致。`Libero4in1DataConfig` 的 `roll/pitch/yaw/pad` 是索引 alias，不代表 axis-angle 到 Euler 转换；`state.pad` 实际索引第一个 gripper qpos，不是训练 padding。
+- InternVLA-M1 当前 action path 每个 checkpoint 固定 `action_dim`，没有 OpenPI/GR00T 式 action-channel padding 或 masked diffusion loss；未来多 embodiment 训练需要 canonical state/action padding、`state_mask/action_mask`、masked loss 和 robot-specific adapters。
+- DINOv3 backend 是 Transformers-only，默认仍为 DINOv2；DINOv3 wrapper 只返回 patch tokens，不把 CLS/register tokens 传给 QFormer/Anchor/DiT。正式训练不应依赖运行时在线 HuggingFace 下载；Transformers DINOv3 的 zero-sized 参数必须保持 non-trainable，optimizer param groups 也要过滤 zero-sized 参数。
+- VGGT-Omega 只作为下一阶段训练期 geometry teacher 候选，推理期不运行 VGGT-Omega/3D teacher。第一版 teacher loss 倾向 register-token latent distillation，但必须先完成新阶段设计再实现。

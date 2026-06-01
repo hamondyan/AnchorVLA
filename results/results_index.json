@@ -67,7 +67,8 @@
       "avla_replace and avla_replace_dinov3 do not support continuing the current Anchor Bridge design unchanged.",
       "avla_replace_dinov3 is worse than DINOv2 replace in complete rows.",
       "avla_adaln is the best complete result among this set, but the gain is not strong enough to justify more low-information exhaustive ablations.",
-      "Next phase should revisit Anchor Bridge design instead of expanding checkpoint or perturbation sweeps."
+      "AnchorVLA-traj verified the engineering path, not the policy-improvement claim.",
+      "Next phase should redesign Bridge supervision, representation, and action-expert conditioning instead of expanding Bridge V2 checkpoint or perturbation sweeps."
     ]
   },
   "pruned_raw_outputs": [

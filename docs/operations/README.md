@@ -127,3 +127,15 @@ VGGT.from_pretrained("playground/Pretrained_models/VGGT-1B")
   `torch==2.6.0`, `torchvision==0.21.0`, `transformers==4.52.3`, and
   `triton==3.2.0`.
 - VGGT/InternVLA imports and xformers CUDA attention smoke passed.
+
+## RoboInter
+
+- 2026-06-01 download diagnostic: on compute nodes, `clashon` plus
+  `https://huggingface.co` failed with SSL EOF across multiple nodes.
+  `https://hf-mirror.com` 100MB range speed on `server53` was about 12.9 MB/s.
+- Official `hf download --local-dir` writing directly to
+  `/public/.../RoboInter-Data` triggered `OSError: [Errno 37] No locks
+  available`, even with `--max-workers 1`.
+- Do not keep retrying HuggingFace CLI local-dir downloads directly onto
+  `/public`; use a method that avoids HuggingFace local-dir locks or first
+  solve the filesystem lock issue.

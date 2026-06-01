@@ -79,13 +79,16 @@ canonical predicted action
 5. Add robot-specific output slicing and unnormalization.
 6. Add tests for single-arm 7-D, LIBERO 8/7 state/action, and a synthetic dual-arm layout.
 
-## Non-Goals For Current Stage
+## Non-Goals For Completed AnchorVLA-Traj Stage
 
-Do not add this to the first AnchorVLA-traj experiment. The current goal is to prove that trajectory-derived anchor supervision and Contact Anchor Bridge work on LIBERO with:
+This was intentionally not added to the first AnchorVLA-traj experiment. That
+stage was scoped to test trajectory-derived anchor supervision and Contact
+Anchor Bridge V2 on LIBERO with:
 
 ```text
 state_dim = 8
 action_dim = 7
 ```
 
-Only revisit canonical padding after LIBERO overfit, 4-suite training, and eval produce interpretable results.
+Revisit canonical padding only under a new experiment design that explicitly
+targets mixed-embodiment training.

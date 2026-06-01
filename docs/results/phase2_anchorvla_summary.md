@@ -88,6 +88,33 @@ Interpretation for the next phase:
 - `avla_adaln` is the best complete result among this set, but the gain is not strong enough to justify more low-information exhaustive ablations.
 - Next phase should revisit Anchor Bridge design rather than only expanding checkpoints or perturbation tables.
 
+## AnchorVLA-Traj Stage Conclusion
+
+AnchorVLA-traj verified the engineering path, not the policy-improvement claim.
+The dataloader schema, opt-in state/anchor targets, mask handling, Bridge V2
+forward path, training launchers, and LIBERO-Pro eval adapter are usable
+infrastructure. The result table above does not show enough gain to justify
+continuing the current Contact Anchor Bridge V2 design unchanged.
+
+What the result supports:
+
+- trajectory-derived anchor targets are a workable auxiliary-supervision
+  interface, but only as interaction proxies rather than true contact labels;
+- action-facing injection should prefer modulation-style designs over hard
+  replacement, because `adaln` is the strongest complete result and `replace`
+  is consistently weaker;
+- DINOv3 is not a simple improvement for this setting;
+- the next phase should redesign what the Bridge learns, how it is supervised,
+  and how it conditions the action expert.
+
+What the result does not support:
+
+- it does not prove anchor supervision, geometry supervision, or contact-aware
+  policy design is useless;
+- it does not justify more low-information sweeps over the same Bridge V2
+  checkpoints, perturbations, or DINOv3 replace variants;
+- it does not establish VGGT-Omega teacher supervision as solved or unnecessary.
+
 ## Pruned Raw Outputs
 
 The following raw output classes were removed from the working tree:
