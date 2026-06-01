@@ -126,11 +126,7 @@ trials: 10 tasks * 50 trials = 500 episodes / checkpoint
 完整性规则: total_episodes == 500 才作为完整结果
 ```
 
-原始结果文件已从工作树清理。压缩结果表保留在本文和：
-
-```text
-docs/results/phase2_anchorvla_summary.md
-```
+原始结果文件已从工作树清理。压缩结果表保留在本文。
 
 ## LIBERO-goal 结果
 

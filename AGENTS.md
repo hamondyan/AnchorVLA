@@ -8,10 +8,10 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 
 当前仓库已经不只是原版 InternVLA-M1。当前上下文应区分可复用能力、已完成实验和下一阶段设计：
 
-- Phase2 DiT-DINO 条件注入：实验已完成，后续不再作为项目关注方向；保留 `condition_injection`、`use_dino_cross_attn`、AdaLN 和 DINO cross-attention 等 action head 架构能力供后续复用。设计、结果和历史复现入口见 `docs/experiments/phase2/README.md`。
-- AnchorVLA-traj：实验已完成并归档，结果证明 pipeline 可跑通，但不支持继续沿 Contact Anchor Bridge V2 做更多低信息增益 sweep。下一阶段应重新设计 Bridge 监督、表示和 action expert 接口。结论见 `docs/results/phase2_anchorvla_summary.md`。
+- Phase2 DiT-DINO 条件注入：实验已完成，后续不再作为项目关注方向；保留 `condition_injection`、`use_dino_cross_attn`、AdaLN 和 DINO cross-attention 等 action head 架构能力供后续复用。设计、结果和历史复现入口见 `docs/archive/phase2.md`。
+- AnchorVLA-traj：实验已完成并归档，结果证明 pipeline 可跑通，但不支持继续沿 Contact Anchor Bridge V2 做更多低信息增益 sweep。下一阶段应重新设计 Bridge 监督、表示和 action expert 接口。结论见 `docs/archive/anchorvla_traj.md`。
 - DINOv3 backbone ablation：`InternVLA/model/modules/dino_model/dino.py` 支持 DINOv2 和 Transformers-only DINOv3 ViT backend。默认仍是 DINOv2；DINOv3 作为显式配置消融。
-- AnchorVLA-full / 下一阶段：尚未定稿。VGGT-Omega 只作为训练期 geometry teacher 候选，推理期不运行 VGGT-Omega/3D teacher；在写代码前先形成新阶段设计并写入 `docs/experiments/<new_phase>/` 或 superpowers spec。
+- AnchorVLA-full / 下一阶段：尚未定稿。VGGT-Omega 只作为训练期 geometry teacher 候选，推理期不运行 VGGT-Omega/3D teacher；在写代码前先形成新阶段设计并写入 `docs/superpowers/specs/`，完成后再把稳定结论归档到 `docs/archive/`。
 
 这个仓库主要覆盖五类工作：
 
@@ -38,9 +38,9 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 | DeepSpeed 配置 | `InternVLA/config/deepseeds/` | accelerate/DeepSpeed zero2/zero3 配置 |
 | 训练脚本 | `scripts/run_scripts/run_libero_train.sh` | 当前唯一保留的通用 LIBERO/VLA 训练命令封装 |
 | AnchorVLA 脚本 | `scripts/anchorvla/` | 只保留参数统计和历史 4GPU Slurm 训练示例；新阶段复用前先确认配置 |
-| Phase2 历史总结 | `docs/experiments/phase2/README.md` | 已完成的 DiT-DINO 条件注入设计、LIBERO-goal 结果和历史复现入口 |
-| AnchorVLA-traj 文档 | `docs/experiments/anchorvla_traj/README.md` | AnchorVLA-traj 已完成实现、target schema、Bridge V2、deferred work 和 archive 索引 |
-| 操作记录索引 | `docs/operations/README.md` | 不需要每次加载的实验、环境、评测和历史命令细节 |
+| Phase2 历史总结 | `docs/archive/phase2.md` | 已完成的 DiT-DINO 条件注入设计、LIBERO-goal 结果和历史复现入口 |
+| AnchorVLA-traj 文档 | `docs/archive/anchorvla_traj.md` | AnchorVLA-traj 已完成实现、target schema、Bridge V2、deferred work 和 archive 索引 |
+| 操作记录索引 | `docs/operations.md` | 不需要每次加载的实验、环境、评测和历史命令细节 |
 | 策略服务 | `deployment/model_server/server_policy_M1.py` | 加载 checkpoint 并提供 WebSocket policy server |
 | LIBERO 评测 | `examples/LIBERO/README.md`、`examples/LIBERO/eval_libero.py` | LIBERO suite 评测和结果汇总 |
 | SimplerEnv 评测 | `examples/SimplerEnv/README.md`、`examples/SimplerEnv/run_eval.py` | SimplerEnv/Google Robot/WidowX 评测 |
@@ -54,8 +54,8 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 - 当前系统是 Slurm 队列系统；管理节点 `mgmtserver02` 只适合代码阅读、编辑、git 和轻量静态检查。数据下载、训练、eval、模型 smoke、dataloader benchmark、真实权重验证等都应申请计算节点运行。
 - checkpoint、预训练模型、本地数据和 demo 数据通常放在 `playground/`；实验输出通常放在 `results/`。
 - 训练配置以 YAML 为事实来源。改训练行为时先看 `InternVLA/config/training/`，再看对应 launcher。正式实验按“一实验一 YAML + 通用入口”管理；launcher 可以显式覆盖 batch、steps、save interval 等运行参数，但结构参数和关键训练设定必须写回 YAML 或在实验日志中明确记录。Phase2 和 AnchorVLA-traj 配置只作为历史复现或参考入口。
-- AnchorVLA-traj 已完成并维护在 `docs/experiments/anchorvla_traj/`；长实验日志、节点/job 细节和历史命令维护在 `docs/operations/`。新阶段不要继续写入旧实验目录，应先建立 `docs/experiments/<new_phase>/` 或 superpowers spec，再开始实现。
-- AnchorVLA-traj dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。历史吞吐、target audit 和可视化结论保留在 `docs/experiments/anchorvla_traj/anchor_targets.md` 和 `docs/operations/anchorvla_history.md`；后续若复用该 schema，必须重新说明它服务的新假设。
+- AnchorVLA-traj 已完成并压缩归档到 `docs/archive/anchorvla_traj.md`；长实验日志已删除，只保留可复用操作坑在 `docs/operations.md`。新阶段不要继续写入旧实验目录，应先建立 superpowers spec，再开始实现。
+- AnchorVLA-traj dataloader 默认不返回 state/anchor targets；需要在 YAML 的 `datasets.vla_data` 显式设置 `return_state: true` 和 `return_anchor_targets: true`。历史吞吐、target audit 和可视化结论保留在 `docs/archive/anchorvla_traj.md` 和 `docs/operations.md`；后续若复用该 schema，必须重新说明它服务的新假设。
 - 对已归档 Contact Anchor Bridge checkpoint，推理时 policy server/client 必须传入与训练 schema 一致的 `batch_states` 或 `states`，否则 M1 会 fail fast。下一阶段如果改模型输入签名，要同步更新 policy server 和 eval adapter。
 - 正式训练和验证不应依赖运行时在线 HuggingFace 下载；DINOv3、VGGT-Omega 等大权重应预先下载到 `playground/Pretrained_models/` 或使用已验证的本地缓存。
 - `train_internvla.py` 构建 VLA dataloader；`train_internvla_cotrain.py` 会同时构建 VLA dataloader 和 VLM dataloader。新增数据集时要同步检查 YAML、dataset registry、mixture、embodiment/data config 和 statistics 保存逻辑。
@@ -96,9 +96,8 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 │   └── anchorvla/              # 参数统计脚本和历史 4GPU Slurm 训练示例
 ├── docs/
 │   ├── current/                # 当前仍影响代码和决策的全局事实
-│   ├── experiments/            # 分实验记录；phase2 为历史，anchorvla_traj 为当前已完成阶段
-│   ├── results/                # 精简后的最终结果表和解释
-│   ├── operations/             # 环境、job、节点、命令等长操作记录
+│   ├── archive/                # 已完成实验的压缩结论
+│   ├── operations.md           # 环境、job、下载、eval 等按需操作记录
 │   └── superpowers/            # superpowers specs/plans 草稿区，不作为默认事实来源
 ├── tests/                      # 模型、训练配置、precision、checkpoint loading 等测试；当前被 .gitignore 忽略
 ├── assets/                     # README 和文档图片
@@ -112,7 +111,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 
 
 # Memory
-- docs 默认读档顺序：先读 `docs/README.md`、`docs/current/`、选定实验目录 README 和 `docs/results/README.md`；不要默认读取 `docs/operations/`、`docs/experiments/*/archive/` 或 `docs/superpowers/specs|plans/`。历史文档中的可复用结论必须提炼到 current、对应实验目录、results 或 AGENTS Memory 后，才作为新阶段事实来源。
+- docs 默认读档顺序：先读 `docs/README.md` 和 `docs/current/`；只有任务明确需要历史结论时才读 `docs/archive/anchorvla_traj.md` 或 `docs/archive/phase2.md`，需要环境/下载/job 细节时才读 `docs/operations.md`。不要默认读取 `docs/superpowers/specs|plans/`；历史文档中的可复用结论必须提炼到 current、archive 或 AGENTS Memory 后，才作为新阶段事实来源。
 - 管理节点 `mgmtserver02` 只作为代码阅读、编辑、git、轻量静态检查环境；训练、eval、模型 smoke、dataloader benchmark、数据下载和真实验证都应提交到计算节点。管理节点上的 Python/NumPy/Torch 导入抖动不等价于计算节点训练环境坏，计算节点以 job log 和 exit code 为准。
 - 模型加载优化详情见 `docs/current/model_loading_optimization.md`；核心规则是只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。

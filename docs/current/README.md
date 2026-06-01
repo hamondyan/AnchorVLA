@@ -8,5 +8,5 @@ and can affect new development decisions.
 - `dinov3_backbone.md`: DINOv2/DINOv3 wrapper contract and DINOv3 constraints.
 
 Do not put one-off job logs or completed experiment narratives here. Use
-`docs/operations/` for operational history and `docs/experiments/` for
-experiment-specific records.
+`docs/operations.md` for operational history and `docs/archive/` for completed
+experiment records.

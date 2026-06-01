@@ -14,8 +14,7 @@ When a task completes, promote any durable conclusion into one of:
 
 ```text
 docs/current/
-docs/experiments/<experiment>/
-docs/results/
+docs/archive/
 AGENTS.md Memory
 ```
 
