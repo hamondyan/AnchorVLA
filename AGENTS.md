@@ -113,6 +113,7 @@ InternVLA-M1 是一个面向通用机器人策略的空间引导 Vision-Language
 # Memory
 - docs 默认读档顺序：先读 `docs/README.md` 和 `docs/current/`；只有任务明确需要历史结论时才读 `docs/archive/anchorvla_traj.md` 或 `docs/archive/phase2.md`，需要环境/下载/job 细节时才读 `docs/operations.md`。不要默认读取 `docs/superpowers/specs|plans/`；历史文档中的可复用结论必须提炼到 current、archive 或 AGENTS Memory 后，才作为新阶段事实来源。
 - 管理节点 `mgmtserver02` 只作为代码阅读、编辑、git、轻量静态检查环境；训练、eval、模型 smoke、dataloader benchmark、数据下载和真实验证都应提交到计算节点。管理节点上的 Python/NumPy/Torch 导入抖动不等价于计算节点训练环境坏，计算节点以 job log 和 exit code 为准。
+- RoboInter-Data 子集已通过 staged hf-mirror 下载到 `playground/Datasets/RoboInter-Data`；校验 job `93511` 在 `server33` 完成，`484/484` 文件 size 匹配 metadata，`476` 个 LFS 文件 sha256 匹配，`472` 个 tar 结构校验通过，`missing/size_bad/sha_bad/tar_bad` 全为 0。下载/校验脚本是 `scripts/anchorvla/robointer_stage_download.py`、`scripts/anchorvla/verify_robointer_download.py` 及对应 Slurm 入口。
 - 模型加载优化详情见 `docs/current/model_loading_optimization.md`；核心规则是只在完整 checkpoint 覆盖 Qwen/DINO 时跳过 base 权重，partial reload 缺 key 或覆盖不完整必须 fail fast。
 - 训练精度唯一事实来源是 `trainer.mixed_precision`；DeepSpeed launch config 只选 ZeRO/资源策略，入口通过 `Accelerator(mixed_precision=...)` 注入并在 `prepare()` 后校验 DeepSpeed bf16/fp16 状态和主模块 dtype。
 - Qwen `AutoProcessor` 必须显式 `use_fast=False` 以保持旧图像处理行为。

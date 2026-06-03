@@ -147,6 +147,31 @@ Interpretation:
 - `avla_adaln` is the strongest complete result, but the gain is not enough to
   justify more low-information sweeps over the same Bridge V2 design.
 
+Retained result index:
+
+```text
+schema_version: 1
+status: completed_snapshot_with_partial_rows
+complete row rule: 200/200 task results and 10000/10000 episodes
+source: this file, LIBERO-Pro Results
+```
+
+Complete-checkpoint summary:
+
+| Method | Complete Checkpoints | Micro Average | Best Complete Step | Best Complete Rate |
+| --- | ---: | ---: | ---: | ---: |
+| `avla_adaln` | 7 | 0.4167 | 80000 | 0.4220 |
+| `avla_cross_attn` | 2 | 0.4128 | 40000 | 0.4137 |
+| `avla_replace` | 8 | 0.3819 | 70000 | 0.3855 |
+| `avla_replace_dinov3` | 5 | 0.3540 | 60000 | 0.3611 |
+
+Pruned raw outputs:
+
+- LIBERO-Pro raw per-task rollout directories, debug/smoke runs, scheduler logs,
+  and node timing logs.
+- AnchorVLA diagnostic outputs after retaining reusable conclusions in this
+  file, `docs/operations.md`, and AGENTS memory.
+
 ## Stage Conclusion
 
 AnchorVLA-traj verified the engineering path, not the policy-improvement claim.
@@ -163,7 +188,7 @@ Next phase should redesign what the Bridge learns, how it is supervised, and how
 the representation conditions the action expert before launching new formal
 experiments.
 
-## Deferred Work
+## Deferred Work(现已放弃, 后续不参考)
 
 - VGGT-Omega teacher loss integration.
 - Revised Bridge supervision/interface in a new experiment directory.

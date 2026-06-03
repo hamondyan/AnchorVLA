@@ -16,7 +16,7 @@ framework:
   dino:
     dino_version: dinov3
     dino_backbone: dinov3_vitl16
-    image_size: 256
+    image_size: 224
   layer_qformer:
     qformer_end_layer: 37
     qformer_start_layer: 36
